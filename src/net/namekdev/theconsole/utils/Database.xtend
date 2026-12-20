@@ -21,6 +21,7 @@ class Database implements IDatabase {
 	protected final String ALIASES_SECTION = "aliases"
 	protected final String SCRIPTS_SECTION = "scripts"
 	protected final String MODULES_SECTION = "modules"
+	protected final String VIEW_SECTION = "view"
 
 	private File file
 	public JsonObject content
@@ -85,6 +86,10 @@ class Database implements IDatabase {
 
 	override getModulesSection() {
 		return getSection(MODULES_SECTION, true)
+	}
+
+	override getViewSection() {
+		return getSection(VIEW_SECTION, true)
 	}
 
 	def private SectionAccessor getSection(JsonObject root, String section, boolean createIfDoesntExist) {

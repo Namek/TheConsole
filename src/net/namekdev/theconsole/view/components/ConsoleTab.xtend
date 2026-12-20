@@ -6,7 +6,7 @@ import javafx.fxml.FXML
 import javafx.fxml.FXMLLoader
 import javafx.scene.control.TextField
 import javafx.scene.input.KeyEvent
-import javafx.scene.layout.AnchorPane
+import javafx.scene.layout.BorderPane
 import javafx.scene.web.WebView
 import net.namekdev.theconsole.state.api.IConsoleContext
 import net.namekdev.theconsole.view.api.IConsolePromptInput
@@ -17,7 +17,7 @@ class ConsoleTab extends RenamableTab {
 	package var IConsoleContext context
 	public val ConsoleOutput consoleOutput
 
-	@FXML private AnchorPane pane
+	@FXML private BorderPane pane
 	@FXML private WebView webView
 	@FXML private TextField promptInput
 
@@ -56,6 +56,21 @@ class ConsoleTab extends RenamableTab {
 
 	def focusInput() {
 		promptInput.requestFocus()
+	}
+
+	def void setFontSize(int fontSize) {
+		val Runnable applyPromptStyle = [
+			promptInput.style = "-fx-font-size: " + fontSize + "px;"
+		]
+
+		if (Platform.isFxApplicationThread) {
+			applyPromptStyle.run()
+		}
+		else {
+			Platform.runLater(applyPromptStyle)
+		}
+
+		consoleOutput.fontSize = fontSize
 	}
 
 

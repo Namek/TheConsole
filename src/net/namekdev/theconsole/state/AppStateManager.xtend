@@ -169,4 +169,8 @@ class AppStateManager implements IConsoleContextManager {
 	override registerContextListener(ConsoleContextListener listener) {
 		contextListeners.add(listener)
 	}
+
+	def getViewSettings() {
+		return database.viewSection
+	}
 }

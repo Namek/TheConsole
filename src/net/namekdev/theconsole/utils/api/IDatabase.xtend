@@ -9,6 +9,7 @@ interface IDatabase {
 	def ISectionAccessor getAliasesSection()
 	def ISectionAccessor getScriptsSection()
 	def ISectionAccessor getModulesSection()
+	def ISectionAccessor getViewSection()
 
 
 	interface ISectionAccessor {

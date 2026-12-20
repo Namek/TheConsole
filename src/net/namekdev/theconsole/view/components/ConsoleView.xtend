@@ -19,9 +19,13 @@ import net.namekdev.theconsole.events.Events
 import net.namekdev.theconsole.events.ResetCommandLineHandlerEvent
 import net.namekdev.theconsole.events.ScriptsFolderClickEvent
 import net.namekdev.theconsole.state.api.IConsoleContextManager
+import net.namekdev.theconsole.utils.api.IDatabase.ISectionAccessor
+import net.namekdev.theconsole.view.utils.FontSizeController
+import net.namekdev.theconsole.view.utils.FontSizeController.FontSizeAction
 
 class ConsoleView extends AnchorPane {
 	IConsoleContextManager consoleContextManager
+	FontSizeController fontSizeController = new FontSizeController()
 	@FXML public TabPane tabPane
 
 	val combCtrlE = new KeyCodeCombination(KeyCode.E, KeyCombination.CONTROL_DOWN)
@@ -31,7 +35,12 @@ class ConsoleView extends AnchorPane {
 	}
 
 	def void init(IConsoleContextManager consoleContextManager) {
+		init(consoleContextManager, null)
+	}
+
+	def void init(IConsoleContextManager consoleContextManager, ISectionAccessor viewSettings) {
 		this.consoleContextManager = consoleContextManager
+		this.fontSizeController = new FontSizeController(viewSettings)
 
 		val loader = new FXMLLoader(getClass().getResource("ConsoleView.fxml"))
 		loader.setRoot(this)
@@ -43,6 +52,7 @@ class ConsoleView extends AnchorPane {
 		tabPane.getSelectionModel().selectedItemProperty.addListener(onSwitchTabHandler)
 
 		addEventHandler(KeyEvent.KEY_PRESSED, onKeyPressHandler)
+		addEventFilter(KeyEvent.KEY_PRESSED, onKeyPressFilter)
 
 
 		val btnOpenFolder = new ScriptsFolderButton()
@@ -65,6 +75,7 @@ class ConsoleView extends AnchorPane {
 
 	def createTab() {
 		val tab = new ConsoleTab()
+		tab.fontSize = fontSizeController.fontSize
 		val ctx = consoleContextManager.createContext(tab.consolePromptInput, tab.consoleOutput)
 		tab.context = ctx
 
@@ -124,6 +135,62 @@ class ConsoleView extends AnchorPane {
 		if (evt.controlDown && evt.code == KeyCode.T) {
 			val newTab = createTab()
 			tabPane.selectionModel.select(newTab)
+		}
+	]
+
+	def int getFontSize() {
+		return fontSizeController.fontSize
+	}
+
+	def boolean increaseFontSize() {
+		val changed = fontSizeController.increase()
+		if (changed) {
+			applyFontSizeToAllTabs()
+		}
+		return changed
+	}
+
+	def boolean decreaseFontSize() {
+		val changed = fontSizeController.decrease()
+		if (changed) {
+			applyFontSizeToAllTabs()
+		}
+		return changed
+	}
+
+	def boolean resetFontSize() {
+		val changed = fontSizeController.reset()
+		if (changed) {
+			applyFontSizeToAllTabs()
+		}
+		return changed
+	}
+
+	def private void applyFontSizeToAllTabs() {
+		val fontSize = fontSizeController.fontSize
+		for (tab : tabPane.tabs) {
+			if (tab instanceof ConsoleTab) {
+				tab.fontSize = fontSize
+			}
+		}
+	}
+
+	val EventHandler<KeyEvent> onKeyPressFilter = [evt |
+		switch (FontSizeController.resolveHotkeyAction(evt)) {
+			case FontSizeAction.INCREASE: {
+				increaseFontSize()
+				evt.consume()
+			}
+			case FontSizeAction.DECREASE: {
+				decreaseFontSize()
+				evt.consume()
+			}
+			case FontSizeAction.RESET: {
+				resetFontSize()
+				evt.consume()
+			}
+			default: {
+			}
 		}
 	]
 }

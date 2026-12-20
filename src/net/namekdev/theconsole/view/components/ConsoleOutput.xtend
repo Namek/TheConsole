@@ -10,6 +10,7 @@ import javafx.scene.web.WebEngine
 import javafx.scene.web.WebView
 import net.namekdev.theconsole.view.api.IConsoleOutput
 import net.namekdev.theconsole.view.model.ConsoleOutputEntry
+import net.namekdev.theconsole.view.utils.FontSizeController
 import org.w3c.dom.Element
 import org.w3c.dom.Text
 
@@ -18,6 +19,7 @@ class ConsoleOutput implements IConsoleOutput {
 	WebEngine engine
 
 	var isWebEngineLoaded = false
+	var int fontSize = FontSizeController.DEFAULT_FONT_SIZE
 	val BlockingQueue<Runnable> queue = new LinkedBlockingQueue<Runnable>
 	val entries = new ArrayList<ConsoleOutputEntry>(1024)
 
@@ -41,6 +43,49 @@ class ConsoleOutput implements IConsoleOutput {
 
 	def private boolean isWebLoaded() {
 		return isWebEngineLoaded
+	}
+
+	def private void runWhenLoaded(Runnable task) {
+		if (!isWebLoaded) {
+			queue.put(task)
+		}
+		else if (!Platform.isFxApplicationThread) {
+			Platform.runLater [ task.run() ]
+		}
+		else {
+			task.run()
+		}
+	}
+
+	def int getFontSize() {
+		return fontSize
+	}
+
+	def void setFontSize(int size) {
+		fontSize = size
+		runWhenLoaded [
+			applyFontSize(fontSize)
+		]
+	}
+
+	def private void applyFontSize(int size) {
+		val wasAlreadyScrolled = isScrolledToBottom()
+		val doc = engine.document
+		if (doc !== null) {
+			val body = doc.getElementsByTagName("body").item(0) as Element
+			if (body !== null) {
+				body.setAttribute("style", "font-size: " + size + "px;")
+			}
+		}
+
+		if (wasAlreadyScrolled) {
+			scrollToBottom()
+			Platform.runLater [
+				if (isWebLoaded) {
+					scrollToBottom()
+				}
+			]
+		}
 	}
 
 	def boolean isScrolledToBottom() {
@@ -91,15 +136,7 @@ class ConsoleOutput implements IConsoleOutput {
 			}
 		]
 
-		if (!isWebLoaded) {
-			queue.put(task)
-		}
-		else if (!Platform.isFxApplicationThread) {
-			Platform.runLater [ task.run() ]
-		}
-		else {
-			task.run()
-		}
+		runWhenLoaded(task)
 
 		return entry
 	}
@@ -140,14 +177,6 @@ class ConsoleOutput implements IConsoleOutput {
 			entries.clear()
 		]
 
-		if (!isWebLoaded) {
-			queue.put(task)
-		}
-		else if (!Platform.isFxApplicationThread) {
-			Platform.runLater [ task.run() ]
-		}
-		else {
-			task.run()
-		}
+		runWhenLoaded(task)
 	}
 }

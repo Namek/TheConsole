@@ -5,7 +5,6 @@ import java.util.logging.Logger
 import javafx.scene.Scene
 import javax.swing.JFrame
 import net.namekdev.theconsole.state.AppStateManager
-import net.namekdev.theconsole.state.api.IConsoleContextManager
 import net.namekdev.theconsole.view.components.ConsoleView
 import org.jnativehook.GlobalScreen
 import org.jnativehook.NativeInputEvent
@@ -13,7 +12,7 @@ import org.jnativehook.keyboard.NativeKeyEvent
 import org.jnativehook.keyboard.NativeKeyListener
 
 class ConsoleApp implements NativeKeyListener {
-	val IConsoleContextManager appStateManager
+	val AppStateManager appStateManager
 	val JFrame hostWindow
 	val ConsoleView consoleView
 	val ConsoleAppWindowController windowController
@@ -24,7 +23,7 @@ class ConsoleApp implements NativeKeyListener {
 		hostWindow = new UndecoratedUtilityWindow(new Scene(consoleView))
 		windowController = new ConsoleAppWindowController(hostWindow)
 		appStateManager = new AppStateManager(windowController)
-		consoleView.init(appStateManager)
+		consoleView.init(appStateManager, appStateManager.viewSettings)
 		consoleView.createTab()
 
 
