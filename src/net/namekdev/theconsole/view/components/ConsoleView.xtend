@@ -7,6 +7,7 @@ import javafx.event.Event
 import javafx.event.EventHandler
 import javafx.fxml.FXML
 import javafx.fxml.FXMLLoader
+import javafx.scene.Scene
 import javafx.scene.control.Tab
 import javafx.scene.control.TabPane
 import javafx.scene.input.KeyCode
@@ -15,6 +16,7 @@ import javafx.scene.input.KeyCombination
 import javafx.scene.input.KeyEvent
 import javafx.scene.input.MouseEvent
 import javafx.scene.layout.AnchorPane
+import javafx.stage.Window
 import net.namekdev.theconsole.events.Events
 import net.namekdev.theconsole.events.ResetCommandLineHandlerEvent
 import net.namekdev.theconsole.events.ScriptsFolderClickEvent
@@ -50,6 +52,11 @@ class ConsoleView extends AnchorPane {
 		getStylesheets().add(getClass().getResource("ConsoleView.css").toExternalForm())
 
 		tabPane.getSelectionModel().selectedItemProperty.addListener(onSwitchTabHandler)
+
+		sceneProperty.addListener(onSceneChanged)
+		if (scene !== null) {
+			onSceneChanged.changed(sceneProperty, null, scene)
+		}
 
 		addEventHandler(KeyEvent.KEY_PRESSED, onKeyPressHandler)
 		addEventFilter(KeyEvent.KEY_PRESSED, onKeyPressFilter)
@@ -107,11 +114,61 @@ class ConsoleView extends AnchorPane {
 		tab.dispose()
 	}
 
-	val ChangeListener<Tab> onSwitchTabHandler = [ov, oldTab, newTab |
-		val tab = newTab as ConsoleTab
-		consoleContextManager.currentTabByContext = tab.context
+	def void focusInput() {
+		val Runnable focusAction = [
+			val selectedTab = tabPane.selectionModel.selectedItem
+			if (selectedTab instanceof ConsoleTab) {
+				selectedTab.focusInput()
+			}
+		]
 
-		Platform.runLater[ tab.focusInput() ]
+		if (Platform.isFxApplicationThread) {
+			focusAction.run()
+		}
+		else {
+			Platform.runLater(focusAction)
+		}
+	}
+
+	val ChangeListener<Boolean> onWindowFocusedChanged = [ov, wasFocused, isFocused |
+		if (isFocused) {
+			Platform.runLater [ focusInput() ]
+		}
+	]
+
+	val ChangeListener<Window> onSceneWindowChanged = [ov, oldWindow, newWindow |
+		if (oldWindow !== null) {
+			oldWindow.focusedProperty.removeListener(onWindowFocusedChanged)
+		}
+		if (newWindow !== null) {
+			newWindow.focusedProperty.addListener(onWindowFocusedChanged)
+			if (newWindow.isFocused) {
+				Platform.runLater [ focusInput() ]
+			}
+		}
+	]
+
+	val ChangeListener<Scene> onSceneChanged = [ov, oldScene, newScene |
+		if (oldScene !== null) {
+			oldScene.windowProperty.removeListener(onSceneWindowChanged)
+			if (oldScene.window !== null) {
+				oldScene.window.focusedProperty.removeListener(onWindowFocusedChanged)
+			}
+		}
+		if (newScene !== null) {
+			newScene.windowProperty.addListener(onSceneWindowChanged)
+			if (newScene.window !== null) {
+				onSceneWindowChanged.changed(newScene.windowProperty, null, newScene.window)
+			}
+		}
+	]
+
+	val ChangeListener<Tab> onSwitchTabHandler = [ov, oldTab, newTab |
+		if (newTab instanceof ConsoleTab) {
+			consoleContextManager.currentTabByContext = newTab.context
+
+			Platform.runLater[ newTab.focusInput() ]
+		}
 	]
 
 	val EventHandler<Event> onTabCloseRequestHandler = [evt|

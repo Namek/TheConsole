@@ -1,9 +1,11 @@
 package net.namekdev.theconsole.view.components
 
 import javafx.application.Platform
+import javafx.beans.value.ChangeListener
 import javafx.event.EventHandler
 import javafx.fxml.FXML
 import javafx.fxml.FXMLLoader
+import javafx.scene.Scene
 import javafx.scene.control.TextField
 import javafx.scene.input.KeyEvent
 import javafx.scene.layout.BorderPane
@@ -22,6 +24,7 @@ class ConsoleTab extends RenamableTab {
 	@FXML private TextField promptInput
 
 	var EventHandler<KeyEvent> keyPressHandler
+	var ChangeListener<Scene> pendingSceneFocusListener
 	val TextFieldCaretWatcher promptInputCaretWatcher
 	val WebViewSelectionToClipboard webViewSelectionWatcher
 
@@ -50,12 +53,45 @@ class ConsoleTab extends RenamableTab {
 	}
 
 	def void dispose() {
+		clearPendingSceneFocusListener()
 		promptInputCaretWatcher.dispose()
 		webViewSelectionWatcher.dispose()
 	}
 
-	def focusInput() {
-		promptInput.requestFocus()
+	def void focusInput() {
+		val Runnable focusAction = [
+			if (promptInput.scene !== null) {
+				clearPendingSceneFocusListener()
+				promptInput.requestFocus()
+			}
+			else if (pendingSceneFocusListener === null) {
+				pendingSceneFocusListener = [ov, oldScene, newScene |
+					if (newScene !== null) {
+						clearPendingSceneFocusListener()
+						Platform.runLater [
+							if (selected) {
+								promptInput.requestFocus()
+							}
+						]
+					}
+				]
+				promptInput.sceneProperty.addListener(pendingSceneFocusListener)
+			}
+		]
+
+		if (Platform.isFxApplicationThread) {
+			focusAction.run()
+		}
+		else {
+			Platform.runLater(focusAction)
+		}
+	}
+
+	def private void clearPendingSceneFocusListener() {
+		if (pendingSceneFocusListener !== null) {
+			promptInput.sceneProperty.removeListener(pendingSceneFocusListener)
+			pendingSceneFocusListener = null
+		}
 	}
 
 	def void setFontSize(int fontSize) {

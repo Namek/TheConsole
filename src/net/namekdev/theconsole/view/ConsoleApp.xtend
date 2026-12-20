@@ -8,14 +8,13 @@ import com.github.kwhat.jnativehook.keyboard.NativeKeyListener
 import java.util.logging.Level
 import java.util.logging.Logger
 import javafx.scene.Scene
-import javax.swing.JFrame
 import net.namekdev.theconsole.state.AppStateManager
 import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.view.components.ConsoleView
 
 class ConsoleApp implements NativeKeyListener {
 	val AppStateManager appStateManager
-	val JFrame hostWindow
+	val UndecoratedUtilityWindow hostWindow
 	val ConsoleView consoleView
 	val ConsoleAppWindowController windowController
 	var boolean nativeHookRegistered = false
@@ -24,7 +23,7 @@ class ConsoleApp implements NativeKeyListener {
 	new(boolean visible) {
 		consoleView = new ConsoleView
 		hostWindow = new UndecoratedUtilityWindow(new Scene(consoleView))
-		windowController = new ConsoleAppWindowController(hostWindow)
+		windowController = new ConsoleAppWindowController(hostWindow, [ consoleView.focusInput() ])
 		appStateManager = new AppStateManager(windowController)
 		consoleView.init(appStateManager, appStateManager.viewSettings)
 		consoleView.createTab()
@@ -55,6 +54,7 @@ class ConsoleApp implements NativeKeyListener {
 	}
 
 	def void dispose() {
+		windowController.dispose()
 		if (nativeHookRegistered) {
 			nativeHookRegistered = false
 			try {

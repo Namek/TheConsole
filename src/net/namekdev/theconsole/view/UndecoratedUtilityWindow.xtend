@@ -6,7 +6,7 @@ import javafx.stage.Screen
 import javax.swing.JFrame
 
 class UndecoratedUtilityWindow extends JFrame {
-	JFXPanel fxContainer
+	val JFXPanel fxContainer
 
 	new(Scene scene) {
 		fxContainer = new JFXPanel()
@@ -23,5 +23,9 @@ class UndecoratedUtilityWindow extends JFrame {
 		undecorated = true
 		alwaysOnTop = true
 		defaultCloseOperation = EXIT_ON_CLOSE
+	}
+
+	def JFXPanel getFxContainer() {
+		return fxContainer
 	}
 }
