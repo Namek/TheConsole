@@ -11,8 +11,8 @@ import javafx.scene.input.KeyEvent
 import javafx.scene.input.KeyCode
 
 class RenamableTab extends Tab {
-	private Label label
-	private TextField textField
+	Label label
+	TextField textField
 
 	new() {
 		label = new Label("Default")
@@ -34,7 +34,7 @@ class RenamableTab extends Tab {
 	}
 
 
-	private val EventHandler<MouseEvent> onMouseClicked_label = [ evt |
+	val EventHandler<MouseEvent> onMouseClicked_label = [ evt |
 		if (evt.getClickCount() == 2) {
 			textField.setText(label.text)
 			setGraphic(textField)
@@ -43,12 +43,12 @@ class RenamableTab extends Tab {
 		}
 	]
 
-	private val EventHandler<ActionEvent> onAction_textField = [ evt |
+	val EventHandler<ActionEvent> onAction_textField = [ evt |
 		label.setText(textField.text)
 		setGraphic(label)
 	]
 
-	private val EventHandler<KeyEvent> onKeyPressed_textField = [ evt |
+	val EventHandler<KeyEvent> onKeyPressed_textField = [ evt |
 		if (evt.code == KeyCode.ESCAPE) {
 			setGraphic(label)
 			textField.text = label.text
@@ -56,7 +56,7 @@ class RenamableTab extends Tab {
 		}
 	]
 
-	private val ChangeListener<Boolean> onFocusPropertyChanged_textField = [ ov, oldVal, newVal |
+	val ChangeListener<Boolean> onFocusPropertyChanged_textField = [ ov, oldVal, newVal |
 		if (!newVal) {
 			label.setText(textField.text)
 			setGraphic(label)

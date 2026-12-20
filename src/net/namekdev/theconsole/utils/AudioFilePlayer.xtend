@@ -63,7 +63,7 @@ class AudioFilePlayer implements IAudioFilePlayer {
 			try {
 				line = AudioSystem.getLine(info) as SourceDataLine
 
-				if (line != null) {
+				if (line !== null) {
 					line.open(outFormat)
 					line.start()
 					stream(getAudioInputStream(outFormat, in), line)
@@ -73,7 +73,7 @@ class AudioFilePlayer implements IAudioFilePlayer {
 
 			}
 			catch (Exception e) {
-				if (line != null) {
+				if (line !== null) {
 					line.close()
 				}
 				success = false
@@ -83,7 +83,7 @@ class AudioFilePlayer implements IAudioFilePlayer {
 			success = false
 		}
 		finally {
-			if (in != null) {
+			if (in !== null) {
 				in.close()
 			}
 		}

@@ -23,7 +23,7 @@ class Database implements IDatabase {
 	protected final String MODULES_SECTION = "modules"
 	protected final String VIEW_SECTION = "view"
 
-	private File file
+	File file
 	public JsonObject content
 
 
@@ -58,7 +58,7 @@ class Database implements IDatabase {
 			}
 		}
 
-		this.content = if (content == null) Json.object() else content.asObject
+		this.content = if (content === null) Json.object() else content.asObject
 	}
 
 	override save() {
@@ -123,7 +123,7 @@ class Database implements IDatabase {
 		}
 
 		override has(String key) {
-			return root.get(key) != null
+			return root.get(key) !== null
 		}
 
 		override get(String key) {

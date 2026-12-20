@@ -9,12 +9,7 @@ import net.namekdev.theconsole.commands.api.ICommandLineUtils
  * This REPL doesn't create custom JavaScript context, current tab's context is used.
  */
 class JsCommandLineHandler implements ICommandLineHandler {
-	var IConsoleContext context
-	var ICommandLineUtils utils
-
 	override init(IConsoleContext context, ICommandLineUtils utils) {
-		this.context = context
-		this.utils = utils
 	}
 
 	override getName() {
@@ -31,7 +26,7 @@ class JsCommandLineHandler implements ICommandLineHandler {
 
 		context.output.addInputEntry(input)
 
-		val result = context.runUnscopedJs(input) as Object
+		val result = context.runUnscopedJs(input)
 
 		if (result instanceof Exception) {
 			context.output.addErrorEntry(result.toString())
@@ -44,7 +39,5 @@ class JsCommandLineHandler implements ICommandLineHandler {
 	}
 
 	override dispose() {
-		context = null
-		utils = null
 	}
 }

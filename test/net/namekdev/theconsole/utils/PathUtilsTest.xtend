@@ -29,7 +29,7 @@ class PathUtilsTest {
 		val expectedCompletion = PathUtils.normalize(root.resolve("Windows").toAbsolutePath)
 
 		val suggestions = PathUtils.suggestPathCompletion(inputPath)
-		assertEquals(1, suggestions.size)
+		assertEquals(1, suggestions.length)
 		assertEquals(expectedCompletion, suggestions.get(0))
 	}
 
@@ -40,7 +40,7 @@ class PathUtilsTest {
 
 		val suggestions = PathUtils.suggestPathCompletion(inputPath)
 
-		assertEquals(1, suggestions.size)
+		assertEquals(1, suggestions.length)
 		assertEquals(inputPath + "/", suggestions.get(0))
 	}
 
@@ -55,7 +55,7 @@ class PathUtilsTest {
 		val inputPath = PathUtils.normalize(root.toAbsolutePath) + "/"
 		val suggestions = PathUtils.suggestPathCompletion(inputPath)
 
-		assertEquals(folderContents.size, suggestions.size)
+		assertEquals(folderContents.size, suggestions.length)
 		for (child : folderContents) {
 			val expectedPath = inputPath + child
 			assertTrue("Expected " + expectedPath + " in " + suggestions, suggestions.contains(expectedPath))
@@ -73,21 +73,21 @@ class PathUtilsTest {
 
 		val suggestions = PathUtils.suggestPathCompletion(inputPath)
 
-		assertEquals(1, suggestions.size)
+		assertEquals(1, suggestions.length)
 		assertEquals(expectedCompletion, suggestions.get(0))
 	}
 
 	@Test
 	def void handlesEmptyAndRegexCharactersSafely() {
-		assertEquals(0, PathUtils.suggestPathCompletion("").size)
-		assertEquals(0, PathUtils.suggestPathCompletion(null).size)
+		assertEquals(0, PathUtils.suggestPathCompletion("").length)
+		assertEquals(0, PathUtils.suggestPathCompletion(null).length)
 
 		val root = tempFolder.root.toPath
 		Files.createDirectory(root.resolve("app(1)+test"))
 		val inputPath = PathUtils.normalize(root.toAbsolutePath) + "/app(1)"
 
 		val suggestions = PathUtils.suggestPathCompletion(inputPath)
-		assertEquals(1, suggestions.size)
+		assertEquals(1, suggestions.length)
 		assertEquals(PathUtils.normalize(root.resolve("app(1)+test").toAbsolutePath), suggestions.get(0))
 	}
 

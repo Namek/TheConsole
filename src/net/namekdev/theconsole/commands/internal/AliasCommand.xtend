@@ -11,9 +11,9 @@ class AliasCommand implements ICommand {
 	protected AliasManager aliasManager
 	protected ISectionAccessor storage
 
-	private ArrayList<String> tmpArray = new ArrayList<String>()
+	ArrayList<String> tmpArray = new ArrayList<String>()
 
-	private final static String USAGE_INFO = 'Usage:
+	final static String USAGE_INFO = 'Usage:
  - alias list
  - alias remove <alias>
  - alias <alias> <command> [param, [param, [...]]]'
@@ -32,7 +32,7 @@ class AliasCommand implements ICommand {
 
 		var aliases = storage.root.asObject
 
-		if (aliases == null) {
+		if (aliases === null) {
 			aliases = Json.object()
 		}
 

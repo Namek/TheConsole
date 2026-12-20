@@ -15,12 +15,11 @@ import net.namekdev.theconsole.view.api.IWindowController
  * Instantiated by {@link IConsoleContextManager}.
  */
 class ConsoleContext implements IConsoleContext {
-	val IWindowController windowController
-	private var IConsolePromptInput input
-	private var IConsoleOutput output
-	private var ConsoleProxy proxy
-	private var JsUtilsProvider jsUtils
-	private var JavaScriptEnvironment jsEnv
+	var IConsolePromptInput input
+	var IConsoleOutput output
+	var ConsoleProxy proxy
+	var JsUtilsProvider jsUtils
+	var JavaScriptEnvironment jsEnv
 	package var ICommandLineService commandLineService
 
 
@@ -32,7 +31,6 @@ class ConsoleContext implements IConsoleContext {
 
 
 	new(IWindowController windowController, IConsolePromptInput input, IConsoleOutput consoleOutput) {
-		this.windowController = windowController
 		this.input = input
 		this.output = consoleOutput
 		this.proxy = new ConsoleProxy(consoleOutput, windowController)

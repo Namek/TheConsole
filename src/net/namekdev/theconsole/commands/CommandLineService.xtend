@@ -33,7 +33,7 @@ class CommandLineService implements ICommandLineService, ICommandLineUtils, Even
 	override setHandler(ICommandLineHandler handler) {
 		handler.init(consoleContext, this)
 
-		if (handler != currentHandler && currentHandler != basicHandler && currentHandler != null) {
+		if (handler != currentHandler && currentHandler != basicHandler && currentHandler !== null) {
 			currentHandler.dispose()
 		}
 
@@ -58,23 +58,23 @@ class CommandLineService implements ICommandLineService, ICommandLineUtils, Even
 	}
 
 	override setInputEntry(String text) {
-		if (text == null) {
+		if (text === null) {
 			lastAddedEntry = null
 			return
 		}
 
-		if (lastAddedEntry != null) {
+		if (lastAddedEntry !== null) {
 			if (!lastAddedEntry.valid) {
 				lastAddedEntry = null
 			}
 		}
 
 		// don't add the same output second time
-		if (lastAddedEntry == null || lastAddedEntry.type != IConsoleOutputEntry.INPUT) {
+		if (lastAddedEntry === null || lastAddedEntry.type != IConsoleOutputEntry.INPUT) {
 			lastAddedEntry = consoleContext.output.addTextEntry(text)
 			lastAddedEntry.type = IConsoleOutputEntry.INPUT
 		}
-		else if (lastAddedEntry != null) {
+		else if (lastAddedEntry !== null) {
 			// modify existing text entry
 			lastAddedEntry.setText(text)
 		}
@@ -98,7 +98,7 @@ class CommandLineService implements ICommandLineService, ICommandLineUtils, Even
 	}
 
 	override countSpacesInInput() {
-		var count = 0 as int
+		var count = 0
 		val str = getInput()
 
 		for (var i = 0, val n = str.length(); i < n; i++) {
@@ -134,7 +134,7 @@ class CommandLineService implements ICommandLineService, ICommandLineUtils, Even
 				setInput("")
 				lastAddedEntry = null
 
-				if (temporaryCommandName == null) {
+				if (temporaryCommandName === null) {
 					history.resetPointer()
 				}
 				else {
@@ -168,12 +168,15 @@ class CommandLineService implements ICommandLineService, ICommandLineUtils, Even
 			case KeyCode.DOWN: {
 				if (history.hasAny()) {
 					if (history.lessPast()) {
-						setInput(if (temporaryCommandName != null) temporaryCommandName else "")
+						setInput(if (temporaryCommandName !== null) temporaryCommandName else "")
 					}
 					else {
 						setInput(history.getCurrent())
 					}
 				}
+			}
+
+			default: {
 			}
 		}
 	}

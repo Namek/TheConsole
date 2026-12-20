@@ -89,7 +89,7 @@ class ReplManager {
 		// first try to instantiate dynamic REPL
 		val instantiator = dynamicRepls.get(replName)
 
-		if (instantiator != null) {
+		if (instantiator !== null) {
 			return instantiator.instantiate(context)
 		}
 

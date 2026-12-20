@@ -122,12 +122,12 @@ class ConsoleOutput implements IConsoleOutput {
 			entry.textNode = textNode
 
 			var className = 'entry-text'
-			if (styleClass != null) {
+			if (styleClass !== null) {
 				className += ' ' + styleClass
 			}
 			entryNode.setAttribute("class", className)
 
-			if (nodeModifier != null) {
+			if (nodeModifier !== null) {
 				nodeModifier.accept(entryNode, textNode)
 			}
 

@@ -3,21 +3,18 @@ package net.namekdev.theconsole.commands
 import java.util.ArrayList
 import java.util.regex.Matcher
 import java.util.regex.Pattern
-import net.namekdev.theconsole.commands.api.ICommand
 import net.namekdev.theconsole.commands.api.ICommandLineHandler
 import net.namekdev.theconsole.commands.api.ICommandLineUtils
 import net.namekdev.theconsole.scripts.execution.ScriptAssertError
 import net.namekdev.theconsole.state.api.IConsoleContext
 import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.view.api.IConsoleOutput
-import net.namekdev.theconsole.view.api.IConsolePromptInput
 
 class CommandLineHandler implements ICommandLineHandler {
 	val CommandManager commandManager
 	val AliasManager aliasManager
 
 	var IConsoleContext consoleContext
-	var IConsolePromptInput consolePrompt
 	var IConsoleOutput consoleOutput
 	var ICommandLineUtils utils
 
@@ -41,7 +38,6 @@ class CommandLineHandler implements ICommandLineHandler {
 
 	override init(IConsoleContext context, ICommandLineUtils utils) {
 		this.consoleContext = context
-		this.consolePrompt = context.input
 		this.consoleOutput = context.output
 		this.utils = utils
 	}
@@ -83,7 +79,6 @@ class CommandLineHandler implements ICommandLineHandler {
 
 	override dispose() {
 		consoleContext = null
-		consolePrompt = null
 		consoleOutput = null
 		utils = null
 	}
@@ -172,7 +167,7 @@ class CommandLineHandler implements ICommandLineHandler {
 		matcher.find()
 		val commandName = matcher.group
 		val command = commandManager.get(commandName)
-		val isCommand = command != null
+		val isCommand = command !== null
 
 		if (!isCommand) {
 			tokens.add(new ArgToken(matcher))
@@ -189,7 +184,7 @@ class CommandLineHandler implements ICommandLineHandler {
 		if (tokens.size == 0) {
 			val suggestions = command.completeArgument(consoleContext, '-noargs')
 
-			if (suggestions != null) {
+			if (suggestions !== null) {
 				completions.addAll(suggestions)
 			}
 		}
@@ -204,7 +199,7 @@ class CommandLineHandler implements ICommandLineHandler {
 				// first ask command's owner (a module or script) whether it can complete the argument
 				val suggestions = command.completeArgument(consoleContext, testArg)
 
-				if (suggestions != null) {
+				if (suggestions !== null) {
 					completions.addAll(suggestions)
 				}
 			}
@@ -231,9 +226,9 @@ class CommandLineHandler implements ICommandLineHandler {
 		}
 
 		// perform console input partial replacement
-		if (replaceToApply != null) {
+		if (replaceToApply !== null) {
 			// no token is a case for no text after command name
-			val currentLine = if (token != null) line.substring(0, token.pos) else line
+			val currentLine = if (token !== null) line.substring(0, token.pos) else line
 			val currentLineEnd = currentLine.charAt(currentLine.length - 1)
 			val isArgInQuotes = replaceToApply.contains(' ')
 			val afterArgPart = line.substring(caretPos)
@@ -289,7 +284,7 @@ class CommandLineHandler implements ICommandLineHandler {
 			for (var i = 1; i <= matcher.groupCount(); i++) {
 				val group = matcher.group(i)
 
-				if (group != null && group.length() > commandName.length()) {
+				if (group !== null && group.length() > commandName.length()) {
 					commandName = group
 					commandNameEndIndex = matcher.end(i)
 				}
@@ -304,7 +299,7 @@ class CommandLineHandler implements ICommandLineHandler {
 				for (var i = 1; i <= matcher.groupCount(); i++) {
 					val group = matcher.group(i)
 
-					if (group != null && group.length() > parameterValue.length()) {
+					if (group !== null && group.length() > parameterValue.length()) {
 						parameterValue = group
 					}
 				}
@@ -313,9 +308,9 @@ class CommandLineHandler implements ICommandLineHandler {
 			}
 
 			// Look for command of such name
-			var command = commandManager.get(commandName) as ICommand
+			val command = commandManager.get(commandName)
 
-			if (command != null) {
+			if (command !== null) {
 				// TODO validate arguments here
 
 				var result = null as Object
@@ -332,7 +327,7 @@ class CommandLineHandler implements ICommandLineHandler {
 					result = null
 				}
 
-				if (result != null) {
+				if (result !== null) {
 					if (result instanceof Exception) {
 						consoleOutput.addErrorEntry(result.toString())
 					}
@@ -345,7 +340,7 @@ class CommandLineHandler implements ICommandLineHandler {
 				// There is no script named by `commandName` so look for aliases
 				val commandStr = aliasManager.get(commandName)
 
-				if (commandStr != null) {
+				if (commandStr !== null) {
 					val newFullCommand = commandStr + fullCommand.substring(commandNameEndIndex)
 					tryExecuteCommand(newFullCommand, true)
 				}
@@ -360,7 +355,7 @@ class CommandLineHandler implements ICommandLineHandler {
 
 		if (runAsJavaScript) {
 			// script was not found, so try to execute it as pure JavaScript!
-			val result = consoleContext.runUnscopedJs(fullCommand) as Object
+			val result = consoleContext.runUnscopedJs(fullCommand)
 
 			if (result instanceof Exception) {
 				consoleOutput.addErrorEntry(result.toString())
@@ -379,7 +374,7 @@ class CommandLineHandler implements ICommandLineHandler {
 			return ""
 		}
 
-		var charIndex = 0 as int
+		var charIndex = 0
 		var isSearching = true
 
 		// TODO this code sucks even more when Xtend doesn't support continue or break instructions
@@ -416,13 +411,11 @@ class CommandLineHandler implements ICommandLineHandler {
 		String text
 		int pos
 		int end
-		int len
 
 		new(Matcher m) {
 			text = m.group
 			pos = m.start
 			end = m.end
-			len = end - pos
 		}
 
 		override toString() {

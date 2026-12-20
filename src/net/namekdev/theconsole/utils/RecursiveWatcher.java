@@ -24,8 +24,6 @@ import java.util.Timer;
 import java.util.TimerTask;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * The recursive file watcher monitors a folder (and its sub-folders).
@@ -99,11 +97,11 @@ public class RecursiveWatcher {
 							try {
 								WatchEvent.Kind<?> kind = event.kind();
 
-								if (kind == OVERFLOW) {
+								if (kind == OVERFLOW || kind.type() != Path.class) {
 									continue;
 								}
 
-								WatchEvent<Path> evt = (WatchEvent<Path>) event;
+								WatchEvent<Path> evt = castToPathEvent(event);
 								Path path = evt.context();
 								Path fullPath = folder.resolve(path);
 								System.out.println(evt.kind().toString() + ": " + fullPath.toString());
@@ -242,6 +240,11 @@ public class RecursiveWatcher {
 		listener.onWatchEvents(eventQueue);
 		eventQueue.clear();
 		eventQueueByFilename.clear();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static WatchEvent<Path> castToPathEvent(WatchEvent<?> event) {
+		return (WatchEvent<Path>) event;
 	}
 
 	public interface WatchListener {

@@ -1,6 +1,7 @@
 package net.namekdev.theconsole
 
 import java.io.IOException
+import java.util.Arrays
 import javafx.application.Platform
 import javafx.embed.swing.JFXPanel
 import javax.swing.SwingUtilities
@@ -14,7 +15,7 @@ class Main {
 	static volatile ConsoleApp app
 	static SingleInstanceLock instanceLock
 
-	def public static void main(String[] args) {
+	def static void main(String[] args) {
 		try {
 			instanceLock = SingleInstanceLock.tryAcquire(PathUtils.appSettingsDir, [msg |
 				if (MSG_OPEN.equals(msg) && app !== null) {
@@ -46,7 +47,7 @@ class Main {
 			new JFXPanel()
 
 			Platform.runLater [
-				val visible = args.exists[arg | arg.equals('-showOnStart')]
+				val visible = Arrays.asList(args).exists[arg | arg.equals('-showOnStart')]
 				app = new ConsoleApp(visible)
 			]
 		]

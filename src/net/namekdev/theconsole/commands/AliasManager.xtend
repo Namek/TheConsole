@@ -7,8 +7,8 @@ import java.util.TreeMap
 import net.namekdev.theconsole.utils.api.IDatabase.ISectionAccessor
 
 class AliasManager {
-	private var Map<String, String> aliases = new TreeMap<String, String>()
-	private var ArrayList<String> aliasNames = new ArrayList<String>()
+	var Map<String, String> aliases = new TreeMap<String, String>()
+	var ArrayList<String> aliasNames = new ArrayList<String>()
 
 
 	new(ISectionAccessor aliasStorage) {

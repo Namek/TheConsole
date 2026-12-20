@@ -31,7 +31,7 @@ class TextFieldCaretWatcher {
 	}
 
 	private def void bringBackState() {
-		if (oldSelection != null && oldSelection.length > 0) {
+		if (oldSelection !== null && oldSelection.length > 0) {
 			field.selectRange(oldSelection.start, oldCaretPos)
 		}
 		else {

@@ -163,7 +163,7 @@ class AppStateManager implements IConsoleContextManager {
 		}
 
 		def boolean unsubscribeLogs() {
-			val isSubscribed = logsSubscription != null
+			val isSubscribed = logsSubscription !== null
 			if (isSubscribed) {
 				logsSubscription.unsubscribe()
 				logsSubscription = null

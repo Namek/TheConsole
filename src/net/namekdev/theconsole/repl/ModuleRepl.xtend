@@ -85,7 +85,7 @@ class ModuleRepl implements ICommandLineHandler {
 				return true
 			}
 
-			if (ret == null) {
+			if (ret === null) {
 				return true
 			}
 		}

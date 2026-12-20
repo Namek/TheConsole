@@ -16,7 +16,7 @@ import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.utils.api.IAudioFilePlayer
 
 class JsUtilsProvider {
-	private var PrintWriter errorStream
+	var PrintWriter errorStream
 
 	public final IAudioFilePlayer audioFilePlayer = new AudioFilePlayer
 
@@ -42,7 +42,7 @@ class JsUtilsProvider {
 	 * @param arr array of strings
 	 * @return joined quoted strings
 	 */
-	def public String argsToString(List<?> arr) {
+	def String argsToString(List<?> arr) {
 		val sb = new StringBuilder()
 
 		val iter = arr.iterator()
@@ -72,7 +72,7 @@ class JsUtilsProvider {
 	 * @param arr array of strings
 	 * @return
 	 */
-	def public String argsToString(String[] arr) {
+	def String argsToString(String[] arr) {
 		return argsToString(arr, 0)
 	}
 
@@ -81,7 +81,7 @@ class JsUtilsProvider {
 	 * @param arr array of strings
 	 * @return
 	 */
-	def public String argsToString(String[] arr, int beginIndex) {
+	def String argsToString(String[] arr, int beginIndex) {
 		val sb = new StringBuilder()
 
 		for (var i = beginIndex, val n = arr.length; i < n; i++) {
@@ -104,11 +104,11 @@ class JsUtilsProvider {
 		return sb.toString()
 	}
 
-	def public String getClassName(Object obj) {
+	def String getClassName(Object obj) {
 		return obj.getClass().getName()
 	}
 
-	def public String requestUrl(String url, String method) {
+	def String requestUrl(String url, String method) {
 		if (url.indexOf(' ') >= 0) {
 			errorStream.println("Utils.requestUrl() received url containing spaces. Use encodeURI() !")
 			errorStream.flush()
@@ -120,13 +120,13 @@ class JsUtilsProvider {
 			val con = obj.openConnection() as HttpURLConnection
 			con.setRequestMethod(if (method !== null) method else "GET")
 
-			val response = con.getResponseCode()
+			con.getResponseCode()
 
 			val in = new BufferedReader(new InputStreamReader(con.getInputStream()))
 			val sb = new StringBuffer()
 
 			var line = null as String
-			while ((line = in.readLine()) != null) {
+			while ((line = in.readLine()) !== null) {
 				sb.append(line)
 			}
 			in.close()
@@ -139,11 +139,11 @@ class JsUtilsProvider {
 		}
 	}
 
-	def public String requestUrl(String url) {
+	def String requestUrl(String url) {
 		return requestUrl(url, "GET")
 	}
 
-	def public void execAsync(String filepath) {
+	def void execAsync(String filepath) {
 		try {
 			new ProcessBuilder(splitCommandLine(filepath)).start()
 		}
@@ -152,7 +152,7 @@ class JsUtilsProvider {
 		}
 	}
 
-	def public int exec(String filepath) {
+	def int exec(String filepath) {
 		try {
 			val process = new ProcessBuilder(splitCommandLine(filepath)).start()
 			return process.waitFor()
@@ -199,7 +199,7 @@ class JsUtilsProvider {
 		return args
 	}
 
-	def public void openUrl(String url) {
+	def void openUrl(String url) {
 		if (url.indexOf(' ') >= 0) {
 			errorStream.println("Utils.requestUrl() received url containing spaces. Use encodeURI() !")
 			errorStream.flush()
@@ -215,13 +215,13 @@ class JsUtilsProvider {
         }
 	}
 
-	def public void assertError(boolean condition, String error) {
+	def void assertError(boolean condition, String error) {
 		if (!condition) {
 			throw new ScriptAssertError(error, true)
 		}
 	}
 
-	def public void assertInfo(Boolean condition, String text) {
+	def void assertInfo(Boolean condition, String text) {
 		if (!condition) {
 			throw new ScriptAssertError(text, false)
 		}

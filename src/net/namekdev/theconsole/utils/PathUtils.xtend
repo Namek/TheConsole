@@ -5,11 +5,13 @@ import java.net.URISyntaxException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.ArrayList
+import java.util.Arrays
+import java.util.List
 import java.util.Locale
 import java.util.regex.Pattern
 import java.util.stream.Collectors
 
-public abstract class PathUtils {
+abstract class PathUtils {
 	public static final String OS_NAME = System.getProperty("os.name", "").toLowerCase(Locale.ROOT)
 	public static final boolean IS_WINDOWS = OS_NAME.contains("win")
 	public static final boolean IS_MAC = OS_NAME.contains("mac")
@@ -104,8 +106,8 @@ public abstract class PathUtils {
 		// now try to cut out a segment placed after latest path delimiter ('/' or '\')
 		val normalizedInput = normalize(absolutePath)
 		val segments = normalizedInput.split("/")
-		var folderPath = segments.stream
-			.limit(if (givenPathExists) segments.size else Math.max(0, segments.size - 1))
+		var folderPath = Arrays.stream(segments)
+			.limit(if (givenPathExists) segments.length else Math.max(0, segments.length - 1))
 			.collect(Collectors.joining("/"))
 
 		if (folderPath.empty && normalizedInput.startsWith("/")) {
@@ -114,13 +116,14 @@ public abstract class PathUtils {
 
 		val file = new File(folderPath)
 		if (file.isDirectory) {
-			var contents = file.list
-			if (contents === null) {
+			val rawContents = file.list
+			if (rawContents === null) {
 				return suggestions
 			}
 
-			if (!givenPathExists && segments.size > 0) {
-				val completionSegment = segments.last
+			var List<String> contents = Arrays.asList(rawContents)
+			if (!givenPathExists && segments.length > 0) {
+				val completionSegment = segments.get(segments.length - 1)
 
 				// list all matching contents of directory
 				val caseInsensitiveStartsWith = Pattern.compile(
@@ -134,7 +137,7 @@ public abstract class PathUtils {
 						val npath = normalize(resolvedFolderPath + '/' + path)
 						val fileName = npath.substring(npath.lastIndexOf('/') + 1)
 						caseInsensitiveStartsWith.matcher(fileName).find
-					]
+					].toList
 			}
 
 			suggestions.addAll(contents.map[path | normalize(new File(file, path).absolutePath)])

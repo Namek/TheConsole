@@ -33,7 +33,7 @@ class ConsoleView extends AnchorPane {
 	val combCtrlE = new KeyCodeCombination(KeyCode.E, KeyCombination.CONTROL_DOWN)
 
 
-	public new() {
+	new() {
 	}
 
 	def void init(IConsoleContextManager consoleContextManager) {

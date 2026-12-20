@@ -41,7 +41,7 @@ class JsFilesManager {
 	ModuleManager moduleManager
 
 	final Path scriptsWatchDir = PathUtils.scriptsDir
-	private PathMatcher scriptExtensionMatcher
+	PathMatcher scriptExtensionMatcher
 
 	Map<String, ScriptCommand> scripts = new TreeMap
 
@@ -157,7 +157,7 @@ class JsFilesManager {
 
 			var script = scripts.get(scriptName)
 
-			if (script == null) {
+			if (script === null) {
 				logs.log("Loading script: " + scriptName)
 				script = new ScriptCommand(scriptName,  createScriptStorage(scriptName))
 				scripts.put(scriptName, script)

@@ -23,9 +23,9 @@ class ConsoleTab extends RenamableTab {
 	package var IConsoleContext context
 	public val ConsoleOutput consoleOutput
 
-	@FXML private BorderPane pane
-	@FXML private WebView webView
-	@FXML private TextField promptInput
+	@FXML BorderPane pane
+	@FXML WebView webView
+	@FXML TextField promptInput
 
 	var EventHandler<KeyEvent> keyPressHandler
 	var ChangeListener<Scene> pendingSceneFocusListener

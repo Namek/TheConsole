@@ -7,10 +7,9 @@ import net.namekdev.theconsole.state.api.IConsoleContext
 import net.namekdev.theconsole.utils.api.IDatabase.ISectionAccessor
 
 class ScriptCommand implements ICommand {
-	val String name
+	public val String name
 	val ScriptContext context
 
-	var String[] features
 	var boolean supportsArgumentCompletion
 	var String code
 
@@ -48,7 +47,6 @@ class ScriptCommand implements ICommand {
 
 	def void setup(String code, String[] features) {
 		this.code = code
-		this.features = features
 		supportsArgumentCompletion = features.contains('argumentCompletion')
 	}
 }

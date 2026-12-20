@@ -56,7 +56,7 @@ class Module {
 			val replInstantiator = replManager.getDynamicRepl(replName)
 
 			// if REPL is existing then remove it first because we've jost got a new JS object
-			if (replInstantiator != null) {
+			if (replInstantiator !== null) {
 				replManager.removeDynamicRepl(replName)
 			}
 

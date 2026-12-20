@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.Arrays
 import java.util.Map
 import java.util.TreeMap
 import net.namekdev.theconsole.commands.CommandManager
@@ -97,7 +98,7 @@ class ModuleManager {
 				logs.error("Couldn't find a module in: " + dir)
 			}
 
-			if (entryJs != null) {
+			if (entryJs !== null) {
 				// TODO check if given variable is not already registered for other module.
 				// TODO think of algorithm about other variable - maybe some module priorities configurable by user?
 
@@ -159,7 +160,7 @@ class ModuleManager {
 			val ret = tmpJsEnv.eval('''
 				Object.keys(«module.variableName».commands)
 			''')
-			val commands = JavaScriptEnvironment.toStringArray(ret).toList
+			val commands = Arrays.asList(JavaScriptEnvironment.toStringArray(ret))
 
 			// load/unload commands
 			module.refreshCommands(this.commandManager, commands)
@@ -242,7 +243,7 @@ class ModuleManager {
 	private def void triggerModuleUnload(JavaScriptEnvironment jsEnv, Module module, boolean callOnUnload) {
 		val moduleObj = jsEnv.getObject(module.variableName)
 
-		if (moduleObj != null) {
+		if (moduleObj !== null) {
 			try {
 				jsEnv.eval('''
 					«IF callOnUnload»
