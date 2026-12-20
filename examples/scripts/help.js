@@ -1,0 +1,22 @@
+console.log([
+	'|',
+	'|  Welcome to The Console',
+	'|  JavaScript-able shell',
+	'|',
+	'',
+	'Built-in commands:',
+	'  alias [name command...]   list or create command aliases',
+	'  exec <path>               execute a file or program',
+	'  repl [name]               list or switch active REPL',
+	'',
+	'Tips & shortcuts:',
+	'  TAB                       list / auto-complete commands and arguments',
+	'  UP / DOWN                 navigate command history',
+	'  CTRL + `                  toggle console visibility',
+	'  CTRL + T / CTRL + W       open / close tab',
+	'  CTRL + PAGE UP / DOWN     switch tab',
+	'  CTRL + E                  reset active REPL to default handler',
+	'  CTRL + +/-/0              increase / decrease / reset font size',
+	'',
+	'Any input that is not a command or alias is evaluated as JavaScript.'
+].join('\n'));

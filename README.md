@@ -25,6 +25,7 @@ JavaScript-able shell. Made on top of Java 21, OpenJFX 21, and GraalJS.
 * [Trello - project planning](https://trello.com/b/4Ez5pAx7/the-console-2)
 * [The Console - Proof of Concept](https://github.com/Namek/TheConsole_POC)
 * [Scripting Documentation / Wiki](https://github.com/Namek/TheConsole/wiki)
+* [Example Scripts & Modules](examples/README.md)
 * [Slides for presentation at Daj Się Poznać 2016 in Microsoft](http://namekdev.net/presentations/TheConsole_DajSiePoznac2016/)
 
 ## Getting started
