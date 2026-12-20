@@ -3,6 +3,7 @@ package net.namekdev.theconsole.view
 import java.awt.Component
 import java.awt.EventQueue
 import java.awt.GraphicsEnvironment
+import java.awt.KeyboardFocusManager
 import java.awt.Robot
 import java.awt.event.InputEvent
 import java.awt.event.WindowEvent
@@ -17,14 +18,23 @@ import java.util.concurrent.atomic.AtomicReference
 import javafx.application.Platform
 import javafx.concurrent.Worker
 import javafx.embed.swing.JFXPanel
+import javafx.event.Event
 import javafx.scene.Scene
 import javafx.scene.control.TextField
+import javafx.scene.input.KeyCode
+import javafx.scene.input.KeyEvent
 import javafx.scene.web.WebView
 import javax.swing.JFrame
+import net.namekdev.theconsole.commands.CommandLineService
+import net.namekdev.theconsole.commands.CommandManager
+import net.namekdev.theconsole.commands.api.ICommand
+import net.namekdev.theconsole.commands.api.ICommandLineHandler
+import net.namekdev.theconsole.commands.api.ICommandLineUtils
 import net.namekdev.theconsole.state.api.ConsoleContextListener
 import net.namekdev.theconsole.state.api.IConsoleContext
 import net.namekdev.theconsole.state.api.IConsoleContextManager
 import net.namekdev.theconsole.state.logging.AppLogs
+import net.namekdev.theconsole.utils.Database
 import net.namekdev.theconsole.view.api.IConsoleOutput
 import net.namekdev.theconsole.view.api.IConsolePromptInput
 import net.namekdev.theconsole.view.components.ConsoleTab
@@ -32,7 +42,9 @@ import net.namekdev.theconsole.view.components.ConsoleView
 import org.junit.After
 import org.junit.Assume
 import org.junit.BeforeClass
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.mockito.ArgumentCaptor
 
 import static org.junit.Assert.*
@@ -40,6 +52,9 @@ import static org.mockito.ArgumentMatchers.*
 import static org.mockito.Mockito.*
 
 class ConsoleFocusFxTest {
+	@Rule
+	public val TemporaryFolder tempFolder = new TemporaryFolder()
+
 	var UndecoratedUtilityWindow activeWindow
 	var ConsoleAppWindowController activeController
 
@@ -297,6 +312,174 @@ class ConsoleFocusFxTest {
 		Thread.sleep(100)
 		flushEdt()
 		verify(mockRobot, never()).mousePress(anyInt())
+	}
+
+	@Test
+	def void tabKeyTriggersCompletionOnceAndKeepsPromptInputFocused() {
+		Assume.assumeFalse(GraphicsEnvironment.isHeadless())
+
+		val completionCalls = new AtomicInteger(0)
+		val db = new Database()
+		db.load(tempFolder.newFile("tab-test.db").absolutePath)
+		val commandManager = new CommandManager(db)
+		commandManager.put("help", mock(ICommand))
+		commandManager.put("history", mock(ICommand))
+
+		val contextManager = new IConsoleContextManager {
+			override createContext(IConsolePromptInput input, IConsoleOutput output) {
+				val ctx = mock(IConsoleContext)
+				when(ctx.input).thenReturn(input)
+				when(ctx.output).thenReturn(output)
+				val cls = new CommandLineService(ctx, commandManager)
+				val delegate = cls.handler
+				cls.handler = new ICommandLineHandler {
+					override init(IConsoleContext c, ICommandLineUtils utils) {
+						delegate.init(c, utils)
+					}
+					override getName() { delegate.name }
+					override handleCompletion() {
+						completionCalls.incrementAndGet()
+						delegate.handleCompletion()
+					}
+					override handleExecution(String in, ICommandLineUtils utils, IConsoleContext c) {
+						delegate.handleExecution(in, utils, c)
+					}
+					override dispose() { delegate.dispose() }
+				}
+				return ctx
+			}
+			override destroyContext(IConsoleContext context) {}
+			override setCurrentTabByContext(IConsoleContext context) {}
+			override getContextForCurrentTab() { return null }
+			override getContexts() { return Collections.emptyList() }
+			override getGeneralLogs() { return new AppLogs() }
+			override registerContextListener(ConsoleContextListener listener) {}
+		}
+
+		val mockRobot = mock(Robot)
+		val consoleView = runOnFxThread [
+			val view = new ConsoleView()
+			val scene = new Scene(view)
+			val window = new UndecoratedUtilityWindow(scene)
+			val controller = new ConsoleAppWindowController(window, window.fxContainer, [ view.focusInput() ], mockRobot)
+			activeWindow = window
+			activeController = controller
+
+			view.init(contextManager, null)
+			view.createTab()
+			view.createTab()
+			controller.visible = true
+			return view
+		]
+
+		val tab = runOnFxThread [ consoleView.tabPane.tabs.get(0) as ConsoleTab ]
+		val prompt = getPrivateField(tab, "promptInput") as TextField
+		val webView = getPrivateField(tab, "webView") as WebView
+
+		waitUntilFocused(activeWindow, prompt)
+		waitForWebViewLoaded(webView)
+
+		// 1) JavaFX TAB key completes unique command and keeps prompt focused
+		runVoidOnFxThread [
+			prompt.text = "he"
+			prompt.positionCaret(2)
+			fireTabSequence(prompt, false, false)
+		]
+		flushFxThread()
+		flushFxThread()
+
+		assertEquals("TAB should trigger completion exactly once", 1, completionCalls.get)
+		assertEquals("TAB should auto-complete command with trailing space", "help ", runOnFxThread [ prompt.text ])
+		assertEquals("Caret should move to end of completed command", 5, runOnFxThread [ prompt.caretPosition ])
+		assertSame("Scene focusOwner should remain promptInput after TAB", prompt, runOnFxThread [ prompt.scene.focusOwner ])
+		assertTrue("promptInput should remain focused after TAB", runOnFxThread [ prompt.isFocused ])
+
+		// 2) Pressing TAB via AWT/Swing JFXPanel also auto-completes and keeps focus
+		runVoidOnFxThread [
+			prompt.text = "hi"
+			prompt.positionCaret(2)
+		]
+		flushFxThread()
+		runOnEdt [
+			val now = System.currentTimeMillis()
+			val kfm = KeyboardFocusManager.currentKeyboardFocusManager
+			kfm.dispatchKeyEvent(new java.awt.event.KeyEvent(activeWindow.fxContainer, java.awt.event.KeyEvent.KEY_PRESSED, now, 0, java.awt.event.KeyEvent.VK_TAB, '\t'))
+			kfm.dispatchKeyEvent(new java.awt.event.KeyEvent(activeWindow.fxContainer, java.awt.event.KeyEvent.KEY_TYPED, now, 0, java.awt.event.KeyEvent.VK_UNDEFINED, '\t'))
+			kfm.dispatchKeyEvent(new java.awt.event.KeyEvent(activeWindow.fxContainer, java.awt.event.KeyEvent.KEY_RELEASED, now, 0, java.awt.event.KeyEvent.VK_TAB, '\t'))
+		]
+		waitUntil(2000, [ completionCalls.get == 2 && "history ".equals(runOnFxThread [ prompt.text ]) ])
+		flushFxThread()
+
+		assertEquals("AWT TAB should trigger completion exactly once", 2, completionCalls.get)
+		assertTrue("JFXPanel should retain AWT focus after TAB", runOnEdt [ activeWindow.fxContainer.isFocusOwner ])
+		assertSame("Scene focusOwner should remain promptInput after AWT TAB", prompt, runOnFxThread [ prompt.scene.focusOwner ])
+		assertTrue("promptInput should remain focused after AWT TAB", runOnFxThread [ prompt.isFocused ])
+
+		// 3) Consecutive TAB on ambiguous prefix ("h") keeps prompt focused while displaying options
+		runVoidOnFxThread [
+			prompt.text = "h"
+			prompt.positionCaret(1)
+			fireTabSequence(prompt, false, false)
+		]
+		flushFxThread()
+		flushFxThread()
+
+		assertEquals(3, completionCalls.get)
+		assertSame("Scene focusOwner should remain promptInput when showing completion options", prompt, runOnFxThread [ prompt.scene.focusOwner ])
+		assertTrue("promptInput should remain focused when showing completion options", runOnFxThread [ prompt.isFocused ])
+
+		// 4) Shift+TAB keeps prompt focused
+		runVoidOnFxThread [
+			fireTabSequence(prompt, true, false)
+		]
+		flushFxThread()
+		assertSame("Scene focusOwner should remain promptInput after Shift+TAB", prompt, runOnFxThread [ prompt.scene.focusOwner ])
+		assertTrue("promptInput should remain focused after Shift+TAB", runOnFxThread [ prompt.isFocused ])
+
+		// 5) Ctrl+TAB keeps prompt focused and does not trigger completion
+		val callsBeforeCtrlTab = completionCalls.get
+		runVoidOnFxThread [
+			fireTabSequence(prompt, false, true)
+		]
+		flushFxThread()
+		assertEquals("Ctrl+TAB should not trigger auto-completion", callsBeforeCtrlTab, completionCalls.get)
+		assertSame("Scene focusOwner should remain promptInput after Ctrl+TAB", prompt, runOnFxThread [ prompt.scene.focusOwner ])
+		assertTrue("promptInput should remain focused after Ctrl+TAB", runOnFxThread [ prompt.isFocused ])
+	}
+
+	@Test
+	def void tabKeyKeepsPromptInputFocusedEvenWithoutKeyPressHandler() {
+		val consoleView = runOnFxThread [
+			val view = new ConsoleView()
+			new Scene(view, 800, 400)
+			view.init(createStubContextManager(), null)
+			view.createTab()
+			view.applyCss()
+			view.layout()
+			return view
+		]
+
+		val tab = runOnFxThread [ consoleView.tabPane.tabs.get(0) as ConsoleTab ]
+		val prompt = getPrivateField(tab, "promptInput") as TextField
+
+		runVoidOnFxThread [
+			prompt.requestFocus()
+		]
+		flushFxThread()
+		assertSame(prompt, runOnFxThread [ prompt.scene.focusOwner ])
+
+		runVoidOnFxThread [
+			fireTabSequence(prompt, false, false)
+		]
+		flushFxThread()
+
+		assertSame("Scene focusOwner should remain promptInput even without keyPressHandler", prompt, runOnFxThread [ prompt.scene.focusOwner ])
+	}
+
+	def private static void fireTabSequence(TextField prompt, boolean shift, boolean ctrl) {
+		Event.fireEvent(prompt, new KeyEvent(prompt, prompt, KeyEvent.KEY_PRESSED, "", "\t", KeyCode.TAB, shift, ctrl, false, false))
+		Event.fireEvent(prompt, new KeyEvent(prompt, prompt, KeyEvent.KEY_TYPED, "\t", "", KeyCode.UNDEFINED, shift, ctrl, false, false))
+		Event.fireEvent(prompt, new KeyEvent(prompt, prompt, KeyEvent.KEY_RELEASED, "", "\t", KeyCode.TAB, shift, ctrl, false, false))
 	}
 
 	def private static void waitUntilFocused(UndecoratedUtilityWindow window, TextField prompt) {

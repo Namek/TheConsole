@@ -7,6 +7,7 @@ import javafx.fxml.FXML
 import javafx.fxml.FXMLLoader
 import javafx.scene.Scene
 import javafx.scene.control.TextField
+import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyEvent
 import javafx.scene.layout.BorderPane
 import javafx.scene.web.WebView
@@ -38,9 +39,25 @@ class ConsoleTab extends RenamableTab {
 
 		consoleOutput = new ConsoleOutput(webView)
 
+		// Intercept TAB before TextField's InputMap handles focus traversal
+		promptInput.addEventFilter(KeyEvent.KEY_PRESSED, new EventHandler<KeyEvent>() {
+			override handle(KeyEvent event) {
+				if (event.code == KeyCode.TAB) {
+					try {
+						if (!event.controlDown && !event.altDown && !event.metaDown && keyPressHandler !== null) {
+							keyPressHandler.handle(event)
+						}
+					}
+					finally {
+						event.consume()
+					}
+				}
+			}
+		})
+
 		promptInput.onKeyPressed = new EventHandler<KeyEvent>() {
 			override handle(KeyEvent event) {
-				if (keyPressHandler != null) {
+				if (keyPressHandler !== null) {
 					keyPressHandler.handle(event)
 				}
 			}
