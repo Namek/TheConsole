@@ -21,8 +21,12 @@ import javafx.embed.swing.JFXPanel
 import javafx.event.Event
 import javafx.scene.Scene
 import javafx.scene.control.TextField
+import javafx.scene.input.Clipboard
+import javafx.scene.input.ClipboardContent
+import javafx.scene.input.DragEvent
 import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyEvent
+import javafx.scene.input.TransferMode
 import javafx.scene.web.WebView
 import javax.swing.JFrame
 import net.namekdev.theconsole.commands.CommandLineService
@@ -474,6 +478,226 @@ class ConsoleFocusFxTest {
 		flushFxThread()
 
 		assertSame("Scene focusOwner should remain promptInput even without keyPressHandler", prompt, runOnFxThread [ prompt.scene.focusOwner ])
+	}
+
+	@Test
+	def void refocusesPromptInputAfterClickingSelectingOrDraggingWebViewScrollbar() {
+		Assume.assumeFalse(GraphicsEnvironment.isHeadless())
+
+		val previousClipboard = runOnFxThread [
+			val cb = Clipboard.systemClipboard
+			if (cb.hasString) cb.string else null
+		]
+
+		try {
+			val mockRobot = mock(Robot)
+			val consoleView = runOnFxThread [
+				val view = new ConsoleView()
+				val scene = new Scene(view)
+				val window = new UndecoratedUtilityWindow(scene)
+				val controller = new ConsoleAppWindowController(window, window.fxContainer, [ view.focusInput() ], mockRobot)
+				activeWindow = window
+				activeController = controller
+
+				view.init(createStubContextManager(), null)
+				view.createTab()
+				controller.visible = true
+				return view
+			]
+
+			val tab = runOnFxThread [ consoleView.tabPane.tabs.get(0) as ConsoleTab ]
+			val prompt = getPrivateField(tab, "promptInput") as TextField
+			val webView = getPrivateField(tab, "webView") as WebView
+
+			waitUntilFocused(activeWindow, prompt)
+			waitForWebViewLoaded(webView)
+
+			// Populate enough output lines so WebView has a vertical scrollbar
+			runVoidOnFxThread [
+				for (var i = 0; i < 80; i++) {
+					tab.consoleOutput.addTextEntry("console output line " + i + " sampleword" + i)
+				}
+				prompt.text = "keep-my-caret"
+				prompt.positionCaret(4)
+			]
+			waitUntil(3000, [
+				runOnFxThread [
+					val scrollHeight = (webView.engine.executeScript("document.body.scrollHeight") as Number).doubleValue
+					val innerHeight = (webView.engine.executeScript("window.innerHeight") as Number).doubleValue
+					val scrollY = (webView.engine.executeScript("window.scrollY") as Number).doubleValue
+					return scrollHeight > innerHeight + 50 && scrollY > 0
+				]
+			])
+
+			// 1) Clicking plain output returns focus to promptInput and preserves caret
+			val outputClickPt = runOnFxThread [ webView.localToScene(40.0, 40.0) ]
+			dispatchAwtMouseClick(activeWindow.fxContainer, outputClickPt.x as int, outputClickPt.y as int, 1)
+			waitUntilFocused(activeWindow, prompt)
+			flushFxThread()
+			assertEquals("Caret position should be preserved after clicking output", 4, runOnFxThread [ prompt.caretPosition ])
+
+			// 2) Dragging the WebView vertical scrollbar thumb scrolls output and returns focus to promptInput
+			val scrollYBeforeDrag = runOnFxThread [ (webView.engine.executeScript("window.scrollY") as Number).doubleValue ]
+			val scrollbarStart = runOnFxThread [ webView.localToScene(webView.width - 8.0, webView.height - 30.0) ]
+			val scrollbarEndInside = runOnFxThread [ webView.localToScene(webView.width - 8.0, 20.0) ]
+			dispatchAwtMouseDrag(
+				activeWindow.fxContainer,
+				scrollbarStart.x as int, scrollbarStart.y as int,
+				scrollbarEndInside.x as int, scrollbarEndInside.y as int
+			)
+			waitUntilFocused(activeWindow, prompt)
+			flushFxThread()
+			val scrollYAfterDrag = runOnFxThread [ (webView.engine.executeScript("window.scrollY") as Number).doubleValue ]
+			assertTrue(
+				"Dragging scrollbar thumb should scroll output up (before=" + scrollYBeforeDrag + ", after=" + scrollYAfterDrag + ")",
+				scrollYAfterDrag < scrollYBeforeDrag
+			)
+			assertEquals("Caret position should be preserved after scrollbar drag", 4, runOnFxThread [ prompt.caretPosition ])
+
+			// 3) Dragging scrollbar and releasing outside WebView bounds still returns focus to promptInput
+			val scrollbarStart2 = runOnFxThread [ webView.localToScene(webView.width - 8.0, 30.0) ]
+			val releaseOutside = runOnFxThread [ webView.localToScene(webView.width - 200.0, webView.height + 25.0) ]
+			dispatchAwtMouseDrag(
+				activeWindow.fxContainer,
+				scrollbarStart2.x as int, scrollbarStart2.y as int,
+				releaseOutside.x as int, releaseOutside.y as int
+			)
+			waitUntilFocused(activeWindow, prompt)
+			flushFxThread()
+			assertTrue("promptInput should remain focused after scrollbar drag released outside WebView", runOnFxThread [ prompt.isFocused ])
+
+			// 4) Dragging to select text copies to clipboard AND returns focus; selecting the SAME text again ALSO returns focus
+			val firstPreRect = runOnFxThread [
+				val x1 = (webView.engine.executeScript('''
+					(function() {
+						var pres = document.querySelectorAll('pre');
+						for (var i = 0; i < pres.length; i++) {
+							var r = pres[i].getBoundingClientRect();
+							if (r.top >= 10 && r.bottom <= window.innerHeight - 10) return r.left + 2;
+						}
+						return 10;
+					})()
+				''') as Number).doubleValue
+				val y1 = (webView.engine.executeScript('''
+					(function() {
+						var pres = document.querySelectorAll('pre');
+						for (var i = 0; i < pres.length; i++) {
+							var r = pres[i].getBoundingClientRect();
+							if (r.top >= 10 && r.bottom <= window.innerHeight - 10) return r.top + r.height / 2;
+						}
+						return 20;
+					})()
+				''') as Number).doubleValue
+				val x2 = x1 + 110.0
+				return #[webView.localToScene(x1, y1), webView.localToScene(x2, y1)]
+			]
+			dispatchAwtMouseDrag(
+				activeWindow.fxContainer,
+				firstPreRect.get(0).x as int, firstPreRect.get(0).y as int,
+				firstPreRect.get(1).x as int, firstPreRect.get(1).y as int
+			)
+			waitUntilFocused(activeWindow, prompt)
+			val copiedText = runOnFxThread [ Clipboard.systemClipboard.string ]
+			assertNotNull("Selected output text should be copied to clipboard", copiedText)
+			assertTrue("Copied text should come from console output, got: " + copiedText, copiedText.contains("console"))
+
+			// Clear selection by clicking output, then select the exact same text again (hits lastCopiedText equality branch)
+			dispatchAwtMouseClick(activeWindow.fxContainer, outputClickPt.x as int, outputClickPt.y as int, 1)
+			waitUntilFocused(activeWindow, prompt)
+			dispatchAwtMouseDrag(
+				activeWindow.fxContainer,
+				firstPreRect.get(0).x as int, firstPreRect.get(0).y as int,
+				firstPreRect.get(1).x as int, firstPreRect.get(1).y as int
+			)
+			waitUntilFocused(activeWindow, prompt)
+			assertTrue("promptInput should regain focus even when re-selecting identical text", runOnFxThread [ prompt.isFocused ])
+
+			// 5) Double-clicking a word in output still selects/copies it AND returns focus to promptInput
+			val doubleClickPt = runOnFxThread [
+				val x = firstPreRect.get(0).x + 20.0
+				val y = firstPreRect.get(0).y
+				return #[x as int, y as int]
+			]
+			dispatchAwtMouseClick(activeWindow.fxContainer, doubleClickPt.get(0), doubleClickPt.get(1), 1)
+			dispatchAwtMouseClick(activeWindow.fxContainer, doubleClickPt.get(0), doubleClickPt.get(1), 2)
+			waitUntilFocused(activeWindow, prompt)
+			val doubleClickedSelection = runOnFxThread [ webView.engine.executeScript("window.getSelection().toString()") as String ]
+			assertTrue("Double-click should still select a word in output, got: '" + doubleClickedSelection + "'", doubleClickedSelection.trim.length > 0)
+
+			// 6) Drag-and-drop finishing (DRAG_DONE) on WebView also returns focus to promptInput
+			runVoidOnFxThread [
+				webView.requestFocus()
+			]
+			flushFxThread()
+			assertSame(webView, runOnFxThread [ webView.scene.focusOwner ])
+			runVoidOnFxThread [
+				Event.fireEvent(webView, new DragEvent(webView, webView, DragEvent.DRAG_DONE, null, 0, 0, 0, 0, TransferMode.COPY, webView, null, null))
+			]
+			waitUntilFocused(activeWindow, prompt)
+			assertTrue("promptInput should regain focus after DRAG_DONE on WebView", runOnFxThread [ prompt.isFocused ])
+		}
+		finally {
+			runVoidOnFxThread [
+				if (previousClipboard !== null) {
+					val content = new ClipboardContent()
+					content.putString(previousClipboard)
+					Clipboard.systemClipboard.setContent(content)
+				}
+			]
+		}
+	}
+
+	def private static void dispatchAwtMouseClick(Component target, int x, int y, int clickCount) {
+		runOnEdt [
+			val now = System.currentTimeMillis()
+			val loc = target.locationOnScreen
+			target.dispatchEvent(new java.awt.event.MouseEvent(
+				target, java.awt.event.MouseEvent.MOUSE_PRESSED, now,
+				InputEvent.BUTTON1_DOWN_MASK, x, y, loc.x + x, loc.y + y,
+				clickCount, false, java.awt.event.MouseEvent.BUTTON1
+			))
+			target.dispatchEvent(new java.awt.event.MouseEvent(
+				target, java.awt.event.MouseEvent.MOUSE_RELEASED, now + 10,
+				0, x, y, loc.x + x, loc.y + y,
+				clickCount, false, java.awt.event.MouseEvent.BUTTON1
+			))
+			target.dispatchEvent(new java.awt.event.MouseEvent(
+				target, java.awt.event.MouseEvent.MOUSE_CLICKED, now + 10,
+				0, x, y, loc.x + x, loc.y + y,
+				clickCount, false, java.awt.event.MouseEvent.BUTTON1
+			))
+		]
+		flushFxThread()
+		flushFxThread()
+	}
+
+	def private static void dispatchAwtMouseDrag(Component target, int x1, int y1, int x2, int y2) {
+		runOnEdt [
+			val now = System.currentTimeMillis()
+			val loc = target.locationOnScreen
+			target.dispatchEvent(new java.awt.event.MouseEvent(
+				target, java.awt.event.MouseEvent.MOUSE_PRESSED, now,
+				InputEvent.BUTTON1_DOWN_MASK, x1, y1, loc.x + x1, loc.y + y1,
+				1, false, java.awt.event.MouseEvent.BUTTON1
+			))
+			val steps = 6
+			for (var i = 1; i <= steps; i++) {
+				val cx = x1 + ((x2 - x1) * i) / steps
+				val cy = y1 + ((y2 - y1) * i) / steps
+				target.dispatchEvent(new java.awt.event.MouseEvent(
+					target, java.awt.event.MouseEvent.MOUSE_DRAGGED, now + i * 10,
+					InputEvent.BUTTON1_DOWN_MASK, cx, cy, loc.x + cx, loc.y + cy,
+					0, false, java.awt.event.MouseEvent.BUTTON1
+				))
+			}
+			target.dispatchEvent(new java.awt.event.MouseEvent(
+				target, java.awt.event.MouseEvent.MOUSE_RELEASED, now + (steps + 1) * 10,
+				0, x2, y2, loc.x + x2, loc.y + y2,
+				1, false, java.awt.event.MouseEvent.BUTTON1
+			))
+		]
+		flushFxThread()
+		flushFxThread()
 	}
 
 	def private static void fireTabSequence(TextField prompt, boolean shift, boolean ctrl) {

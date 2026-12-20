@@ -2,13 +2,16 @@ package net.namekdev.theconsole.view.components
 
 import javafx.application.Platform
 import javafx.beans.value.ChangeListener
+import javafx.event.Event
 import javafx.event.EventHandler
 import javafx.fxml.FXML
 import javafx.fxml.FXMLLoader
 import javafx.scene.Scene
 import javafx.scene.control.TextField
+import javafx.scene.input.DragEvent
 import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyEvent
+import javafx.scene.input.MouseEvent
 import javafx.scene.layout.BorderPane
 import javafx.scene.web.WebView
 import net.namekdev.theconsole.state.api.IConsoleContext
@@ -64,13 +67,25 @@ class ConsoleTab extends RenamableTab {
 		}
 
 		promptInputCaretWatcher = new TextFieldCaretWatcher(promptInput)
-		webViewSelectionWatcher = new WebViewSelectionToClipboard(webView, [
-			focusInput()
-		])
+		webViewSelectionWatcher = new WebViewSelectionToClipboard(webView, null)
+
+		// Return focus to promptInput after clicking output, selecting text, or dragging the scrollbar
+		webView.addEventFilter(MouseEvent.MOUSE_RELEASED, onWebViewInteractionFinished)
+		webView.addEventFilter(DragEvent.DRAG_DONE, onWebViewInteractionFinished)
 	}
+
+	val EventHandler<Event> onWebViewInteractionFinished = [
+		Platform.runLater [
+			if (selected) {
+				focusInput()
+			}
+		]
+	]
 
 	def void dispose() {
 		clearPendingSceneFocusListener()
+		webView.removeEventFilter(MouseEvent.MOUSE_RELEASED, onWebViewInteractionFinished)
+		webView.removeEventFilter(DragEvent.DRAG_DONE, onWebViewInteractionFinished)
 		promptInputCaretWatcher.dispose()
 		webViewSelectionWatcher.dispose()
 	}

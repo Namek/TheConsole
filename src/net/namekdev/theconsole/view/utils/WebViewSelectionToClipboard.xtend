@@ -17,12 +17,12 @@ class WebViewSelectionToClipboard {
 
 	new(WebView web, Runnable onTextCopiedHandler) {
 		this.web = web
-		web.onMouseReleased = onMouseReleasedHandler
+		web.addEventFilter(MouseEvent.MOUSE_RELEASED, onMouseReleasedHandler)
 		this.onTextCopiedHandler = onTextCopiedHandler
 	}
 
 	def void dispose() {
-		web.removeEventHandler(MouseEvent.MOUSE_RELEASED, onMouseReleasedHandler)
+		web.removeEventFilter(MouseEvent.MOUSE_RELEASED, onMouseReleasedHandler)
 		this.onTextCopiedHandler = null
 	}
 
@@ -30,19 +30,21 @@ class WebViewSelectionToClipboard {
 		Platform.runLater [
 			val script = 'window.getSelection().toString()'
 			val text = web.engine.executeScript(script) as String
-			val content = new ClipboardContent()
-			val textToCopy = text.trim
+			val textToCopy = if (text !== null) text.trim else null
 
-			if (textToCopy != null && !textToCopy.equals("") && !textToCopy.equals(lastCopiedText)) {
+			if (textToCopy !== null && !textToCopy.equals("") && !textToCopy.equals(lastCopiedText)) {
+				val content = new ClipboardContent()
 				content.putString(textToCopy)
 				Clipboard.systemClipboard.setContent(content)
 				lastCopiedText = textToCopy
-				onTextCopiedHandler.run()
+				if (onTextCopiedHandler !== null) {
+					onTextCopiedHandler.run()
+				}
 			}
 		]
 	}
 
-	private val EventHandler<MouseEvent> onMouseReleasedHandler = [
+	val EventHandler<MouseEvent> onMouseReleasedHandler = [
 		copySelectedTextToClipboard()
 	]
 }
