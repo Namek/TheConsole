@@ -22,7 +22,8 @@
       filePath = settings.localDir + '/' + filePath
 
     return new java.lang.String(
-      java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(filePath))
+      java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(filePath)),
+      java.nio.charset.StandardCharsets.UTF_8
     )
   }
 

@@ -17,7 +17,7 @@ import java.util.Map
 class ReplManager {
 	static val BASIC_REPL_NAME = typeof(CommandLineHandler).name
 
-	val refl = new Reflections(class.package)
+	val refl = new Reflections(typeof(ReplManager).package.name)
 	val Map<String, Class<? extends ICommandLineHandler>> builtinReplTypes
 	val List<String> builtinReplTypeNames
 	val dynamicRepls = new TreeMap<String, IReplInstantiator>

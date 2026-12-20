@@ -13,9 +13,10 @@ class UndecoratedUtilityWindow extends JFrame {
 		fxContainer.setScene(scene)
 		getContentPane().add(fxContainer)
 
-		val primaryScreen = Screen.primary
-		val width = primaryScreen.bounds.width as int
-		var height = (primaryScreen.bounds.height/2) as int
+		val visualBounds = Screen.primary.visualBounds
+		val width = visualBounds.width as int
+		val height = (visualBounds.height / 2) as int
+		setLocation(visualBounds.minX as int, visualBounds.minY as int)
 		setSize(width, height)
 
 		type = Type.UTILITY

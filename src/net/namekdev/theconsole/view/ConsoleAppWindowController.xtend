@@ -1,46 +1,66 @@
 package net.namekdev.theconsole.view
 
+import java.awt.Desktop
 import java.awt.EventQueue
 import java.awt.MouseInfo
 import java.awt.Robot
 import java.awt.event.InputEvent
 import javax.swing.JFrame
+import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.view.api.IWindowController
 
 package class ConsoleAppWindowController implements IWindowController {
 	val JFrame window
-	val robot = new Robot()
+	val Robot robot
 
 
 	new(JFrame window) {
 		this.window = window
+		this.robot = createWindowsFocusRobot()
+	}
+
+	def private static Robot createWindowsFocusRobot() {
+		if (!PathUtils.IS_WINDOWS) {
+			return null
+		}
+		try {
+			return new Robot()
+		}
+		catch (Exception exc) {
+			return null
+		}
 	}
 
 	override setVisible(boolean visible) {
-		window.visible = visible
+		EventQueue.invokeLater [
+			window.visible = visible
 
-		if (visible) {
-			// weird hack that enables to re-focus window.
-			// TODO: probably won't work properly on multi-screen env
-			EventQueue.invokeLater [
-				window.toFront()
-
-				try {
-					// remember the last location of mouse
-					val oldMouseLocation = MouseInfo.getPointerInfo().getLocation()
-
-					// simulate a mouse click on title bar of window
-					robot.mouseMove(window.getX() + 10, window.getY() + window.getHeight() - 10)
-					robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
-					robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
-
-					// move mouse to old location
-					robot.mouseMove(oldMouseLocation.getX() as int, oldMouseLocation.getY() as int)
+			if (visible) {
+				if (PathUtils.IS_MAC) {
+					try {
+						if (Desktop.isDesktopSupported) {
+							Desktop.desktop.requestForeground(true)
+						}
+					}
+					catch (Exception ignored) { }
 				}
-				catch (Exception ex) { }
-			]
-		}
 
+				window.toFront()
+				window.requestFocus()
+
+				if (robot !== null) {
+					// Windows workaround to reliably steal focus when toggled from another app
+					try {
+						val oldMouseLocation = MouseInfo.getPointerInfo().getLocation()
+						robot.mouseMove(window.getX() + 10, window.getY() + window.getHeight() - 10)
+						robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+						robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+						robot.mouseMove(oldMouseLocation.getX() as int, oldMouseLocation.getY() as int)
+					}
+					catch (Exception ex) { }
+				}
+			}
+		]
 	}
 
 	override isVisible() {
@@ -48,7 +68,7 @@ package class ConsoleAppWindowController implements IWindowController {
 	}
 
 	override setPosition(int x, int y) {
-		window.setLocation(x, y)
+		EventQueue.invokeLater [ window.setLocation(x, y) ]
 	}
 
 	override getX() {
@@ -60,7 +80,7 @@ package class ConsoleAppWindowController implements IWindowController {
 	}
 
 	override setSize(int width, int height) {
-		window.setSize(width, height)
+		EventQueue.invokeLater [ window.setSize(width, height) ]
 	}
 
 	override getWidth() {
@@ -76,7 +96,12 @@ package class ConsoleAppWindowController implements IWindowController {
 	}
 
 	override setOpacity(float opacity) {
-		window.opacity = opacity
+		EventQueue.invokeLater [
+			try {
+				window.opacity = opacity
+			}
+			catch (UnsupportedOperationException ignored) { }
+		]
 	}
 
 }

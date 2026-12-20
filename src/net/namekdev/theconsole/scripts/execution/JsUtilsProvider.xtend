@@ -8,8 +8,8 @@ import java.io.OutputStream
 import java.io.PrintWriter
 import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
-import jdk.nashorn.internal.objects.NativeArray
+import java.util.ArrayList
+import java.util.List
 import net.namekdev.theconsole.state.ConsoleContext
 import net.namekdev.theconsole.utils.AudioFilePlayer
 import net.namekdev.theconsole.utils.PathUtils
@@ -42,12 +42,13 @@ class JsUtilsProvider {
 	 * @param arr array of strings
 	 * @return joined quoted strings
 	 */
-	def public String argsToString(NativeArray arr) {
+	def public String argsToString(List<?> arr) {
 		val sb = new StringBuilder()
 
-		val iter = arr.valueIterator()
+		val iter = arr.iterator()
 		while (iter.hasNext()) {
-			val arg = iter.next() as String
+			val raw = iter.next()
+			val arg = if (raw === null) "" else raw.toString()
 
 			if (arg.length() == 0 || arg.indexOf(' ') >= 0) {
 				sb.append("\"")
@@ -115,9 +116,9 @@ class JsUtilsProvider {
 		}
 
 		try {
-			val obj = new URL(url)
+			val obj = URI.create(url).toURL()
 			val con = obj.openConnection() as HttpURLConnection
-			con.setRequestMethod("GET")
+			con.setRequestMethod(if (method !== null) method else "GET")
 
 			val response = con.getResponseCode()
 
@@ -143,10 +144,8 @@ class JsUtilsProvider {
 	}
 
 	def public void execAsync(String filepath) {
-		val runtime = Runtime.getRuntime()
-
 		try {
-			runtime.exec(filepath)
+			new ProcessBuilder(splitCommandLine(filepath)).start()
 		}
 		catch (IOException e) {
 			e.printStackTrace(errorStream)
@@ -154,16 +153,50 @@ class JsUtilsProvider {
 	}
 
 	def public int exec(String filepath) {
-		val runtime = Runtime.getRuntime()
-
 		try {
-			val process = runtime.exec(filepath)
+			val process = new ProcessBuilder(splitCommandLine(filepath)).start()
 			return process.waitFor()
 		}
 		catch (Exception e) {
 			e.printStackTrace(errorStream)
 			return -1
 		}
+	}
+
+	def private static List<String> splitCommandLine(String commandLine) {
+		val args = new ArrayList<String>()
+		val current = new StringBuilder()
+		var boolean inQuotes = false
+		var char quoteChar = 0 as char
+
+		for (var i = 0; i < commandLine.length(); i++) {
+			val c = commandLine.charAt(i)
+			if (inQuotes) {
+				if (c == quoteChar) {
+					inQuotes = false
+				}
+				else {
+					current.append(c)
+				}
+			}
+			else if (c == ('"'.charAt(0)) || c == ("'".charAt(0))) {
+				inQuotes = true
+				quoteChar = c
+			}
+			else if (Character.isWhitespace(c)) {
+				if (current.length() > 0) {
+					args.add(current.toString())
+					current.setLength(0)
+				}
+			}
+			else {
+				current.append(c)
+			}
+		}
+		if (current.length() > 0) {
+			args.add(current.toString())
+		}
+		return args
 	}
 
 	def public void openUrl(String url) {

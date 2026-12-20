@@ -1,21 +1,24 @@
 package net.namekdev.theconsole.view
 
+import com.github.kwhat.jnativehook.GlobalScreen
+import com.github.kwhat.jnativehook.NativeHookException
+import com.github.kwhat.jnativehook.NativeInputEvent
+import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
+import com.github.kwhat.jnativehook.keyboard.NativeKeyListener
 import java.util.logging.Level
 import java.util.logging.Logger
 import javafx.scene.Scene
 import javax.swing.JFrame
 import net.namekdev.theconsole.state.AppStateManager
+import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.view.components.ConsoleView
-import org.jnativehook.GlobalScreen
-import org.jnativehook.NativeInputEvent
-import org.jnativehook.keyboard.NativeKeyEvent
-import org.jnativehook.keyboard.NativeKeyListener
 
 class ConsoleApp implements NativeKeyListener {
 	val AppStateManager appStateManager
 	val JFrame hostWindow
 	val ConsoleView consoleView
 	val ConsoleAppWindowController windowController
+	var boolean nativeHookRegistered = false
 
 
 	new(boolean visible) {
@@ -31,11 +34,37 @@ class ConsoleApp implements NativeKeyListener {
 		windowController.setOpacity(0.85f)
 		windowController.visible = visible
 
-		val nativeHookLogger = Logger.getLogger(typeof(GlobalScreen).getPackage().getName())
-		nativeHookLogger.setLevel(Level.WARNING)
-		nativeHookLogger.setUseParentHandlers(false)
-		GlobalScreen.registerNativeHook()
-		GlobalScreen.addNativeKeyListener(this)
+		registerGlobalHotkey()
+	}
+
+	def private void registerGlobalHotkey() {
+		try {
+			val nativeHookLogger = Logger.getLogger(typeof(GlobalScreen).getPackage().getName())
+			nativeHookLogger.setLevel(Level.WARNING)
+			nativeHookLogger.setUseParentHandlers(false)
+			GlobalScreen.registerNativeHook()
+			GlobalScreen.addNativeKeyListener(this)
+			nativeHookRegistered = true
+		}
+		catch (NativeHookException | UnsatisfiedLinkError exc) {
+			val hint = if (PathUtils.IS_MAC)
+				" (macOS: grant Accessibility permission in System Settings > Privacy & Security > Accessibility)"
+				else ""
+			appStateManager.generalLogs.error("Global hotkey (Ctrl+`) unavailable: " + exc.message + hint)
+		}
+	}
+
+	def void dispose() {
+		if (nativeHookRegistered) {
+			nativeHookRegistered = false
+			try {
+				GlobalScreen.removeNativeKeyListener(this)
+				if (GlobalScreen.isNativeHookRegistered) {
+					GlobalScreen.unregisterNativeHook()
+				}
+			}
+			catch (NativeHookException exc) { }
+		}
 	}
 
 	def void show() {
@@ -61,8 +90,13 @@ class ConsoleApp implements NativeKeyListener {
 	}
 
 	def private boolean isConsoleToggleEvent(NativeKeyEvent evt) {
-		return evt.getKeyCode() == NativeKeyEvent.VC_BACKQUOTE
-			&& (evt.getModifiers() == NativeKeyEvent.CTRL_L_MASK)
+		if (evt.getKeyCode() != NativeKeyEvent.VC_BACKQUOTE) {
+			return false
+		}
+		val mods = evt.getModifiers()
+		val ctrlDown = mods.bitwiseAnd(NativeKeyEvent.CTRL_MASK) != 0
+		val forbiddenMods = NativeKeyEvent.ALT_MASK.bitwiseOr(NativeKeyEvent.META_MASK).bitwiseOr(NativeKeyEvent.SHIFT_MASK)
+		return ctrlDown && mods.bitwiseAnd(forbiddenMods) == 0
 	}
 
 	def private void consumeEvent(NativeKeyEvent evt) {
@@ -71,8 +105,6 @@ class ConsoleApp implements NativeKeyListener {
 			f.setAccessible(true)
 			f.setShort(evt, 0x01 as short)
 		}
-		catch (Exception e) {
-			e.printStackTrace()
-		}
+		catch (Exception e) { }
 	}
 }

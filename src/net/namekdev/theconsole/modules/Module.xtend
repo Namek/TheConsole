@@ -3,7 +3,6 @@ package net.namekdev.theconsole.modules
 import java.nio.file.Path
 import java.util.ArrayList
 import java.util.List
-import jdk.nashorn.api.scripting.ScriptObjectMirror
 import net.namekdev.theconsole.commands.CommandManager
 import net.namekdev.theconsole.commands.internal.ModuleCommand
 import net.namekdev.theconsole.repl.ReplManager

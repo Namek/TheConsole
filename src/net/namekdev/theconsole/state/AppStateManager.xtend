@@ -1,7 +1,7 @@
 package net.namekdev.theconsole.state
 
-import com.google.common.eventbus.Subscribe
 import java.awt.Desktop
+import java.nio.file.Files
 import java.util.ArrayList
 import java.util.List
 import javafx.application.Platform
@@ -18,13 +18,13 @@ import net.namekdev.theconsole.state.api.ConsoleContextListener
 import net.namekdev.theconsole.state.api.IConsoleContext
 import net.namekdev.theconsole.state.api.IConsoleContextManager
 import net.namekdev.theconsole.state.logging.AppLogs
+import net.namekdev.theconsole.state.logging.AppLogs.Subscription
 import net.namekdev.theconsole.utils.Database
 import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.utils.api.IDatabase
 import net.namekdev.theconsole.view.api.IConsoleOutput
 import net.namekdev.theconsole.view.api.IConsolePromptInput
 import net.namekdev.theconsole.view.api.IWindowController
-import rx.Subscription
 
 class AppStateManager implements IConsoleContextManager {
 	JsFilesManager jsFilesManager
@@ -45,11 +45,12 @@ class AppStateManager implements IConsoleContextManager {
 	new(IWindowController windowController) {
 		this.windowController = windowController
 
-		Events.register(this)
+		Events.subscribe(ScriptsFolderClickEvent, [evt | onOpenScriptFolder(evt)])
+		Events.subscribe(ResetCommandLineHandlerEvent, [evt | onResetCommandLineHandlerEvent(evt)])
 
 		database = new Database
 		try {
-			database.load(PathUtils.appSettingsDir + "/settings.db")
+			database.load(PathUtils.appSettingsDir.resolve("settings.db").toString())
 		}
 		catch (RuntimeException exc) {
 			generalLogs.error(exc.message)
@@ -64,13 +65,30 @@ class AppStateManager implements IConsoleContextManager {
 		commandManager.put("repl", new ReplCommand(replManager))
 	}
 
-	@Subscribe()
 	def void onOpenScriptFolder(ScriptsFolderClickEvent evt) {
 		windowController.visible = false
-		Desktop.desktop.open(PathUtils.scriptsDir.toFile)
+		val dir = PathUtils.scriptsDir
+		val openerThread = new Thread([
+			try {
+				Files.createDirectories(dir)
+				if (Desktop.isDesktopSupported && Desktop.desktop.isSupported(Desktop.Action.OPEN)) {
+					Desktop.desktop.open(dir.toFile)
+				}
+				else if (PathUtils.IS_MAC) {
+					new ProcessBuilder("open", dir.toAbsolutePath.toString).start()
+				}
+				else if (!PathUtils.IS_WINDOWS) {
+					new ProcessBuilder("xdg-open", dir.toAbsolutePath.toString).start()
+				}
+			}
+			catch (Exception exc) {
+				generalLogs.error("Could not open scripts folder: " + exc.message)
+			}
+		], "OpenScriptsFolder")
+		openerThread.daemon = true
+		openerThread.start()
 	}
 
-	@Subscribe()
 	def void onResetCommandLineHandlerEvent(ResetCommandLineHandlerEvent evt) {
 		replManager.resetRepl(currentTabContext)
 		currentTabContext.output.addTextEntry("REPL reset to default CommandLineHandler", ReplCommand.SOMEHOW_GREEN)
@@ -111,8 +129,11 @@ class AppStateManager implements IConsoleContextManager {
 		contexts.remove(info)
 
 		info.commandLineService.dispose()
+		if (context instanceof ConsoleContext) {
+			context.dispose()
+		}
 
-		if (info.unsubscribeLogs()) {
+		if (info.unsubscribeLogs() && !contexts.empty) {
 			// find new Context for general logs
 			contexts.get(0).subscribeToLogs(generalLogs)
 		}
@@ -133,7 +154,7 @@ class AppStateManager implements IConsoleContextManager {
 		}
 
 		def void subscribeToLogs(AppLogs generalLogs) {
-			logsSubscription = generalLogs.observable.subscribe([log |
+			logsSubscription = generalLogs.subscribe([log |
 				if (log.isError)
 					context.output.addErrorEntry(log.text)
 				else

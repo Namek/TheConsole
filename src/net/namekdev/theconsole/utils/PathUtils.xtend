@@ -1,29 +1,62 @@
 package net.namekdev.theconsole.utils
 
-import java.net.URI
+import java.io.File
 import java.net.URISyntaxException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.ArrayList
-import java.io.File
-import java.util.stream.Collectors
+import java.util.Locale
 import java.util.regex.Pattern
+import java.util.stream.Collectors
 
 public abstract class PathUtils {
-	public static final Path appSettingsDir = Paths.get(System.getenv("AppData"), "TheConsole")
+	public static final String OS_NAME = System.getProperty("os.name", "").toLowerCase(Locale.ROOT)
+	public static final boolean IS_WINDOWS = OS_NAME.contains("win")
+	public static final boolean IS_MAC = OS_NAME.contains("mac")
+
+	public static final Path appSettingsDir = resolveAppSettingsDir(
+		OS_NAME,
+		System.getenv("AppData"),
+		System.getenv("XDG_CONFIG_HOME"),
+		System.getProperty("user.home", ".")
+	)
 	public static final Path scriptsDir = appSettingsDir.resolve("scripts")
 
-	public static final Path workingDir = try {
-		val myURL = typeof(PathUtils).getProtectionDomain().getCodeSource().getLocation()
-		var myURI = null as URI
+	public static final Path workingDir = resolveWorkingDir()
 
+	def static Path resolveAppSettingsDir(String osName, String appDataEnv, String xdgConfigHome, String userHome) {
+		val os = if (osName !== null) osName.toLowerCase(Locale.ROOT) else ""
+		val home = if (userHome !== null && !userHome.empty) userHome else "."
+
+		if (os.contains("win")) {
+			if (appDataEnv !== null && !appDataEnv.empty) {
+				return Paths.get(appDataEnv, "TheConsole")
+			}
+			return Paths.get(home, "AppData", "Roaming", "TheConsole")
+		}
+		else if (os.contains("mac")) {
+			return Paths.get(home, "Library", "Application Support", "TheConsole")
+		}
+		else {
+			if (xdgConfigHome !== null && !xdgConfigHome.empty) {
+				return Paths.get(xdgConfigHome, "TheConsole")
+			}
+			return Paths.get(home, ".config", "TheConsole")
+		}
+	}
+
+	def private static Path resolveWorkingDir() {
 		try {
-		    myURI = myURL.toURI();
+			val codeSource = typeof(PathUtils).getProtectionDomain()?.getCodeSource()
+			if (codeSource !== null && codeSource.getLocation() !== null) {
+				return Paths.get(codeSource.getLocation().toURI())
+			}
 		}
 		catch (URISyntaxException exc) { }
+		catch (Exception exc) { }
 
-		return Paths.get(myURI)
-	} catch (Exception exc) { throw exc }
+		return Paths.get("").toAbsolutePath()
+	}
 
 	def static String normalize(String path) {
 		return path.replace('\\', '/').replace('//', '/')
@@ -43,21 +76,22 @@ public abstract class PathUtils {
 	 *
 	 * Otherwise, it tries to suggest completion list based on parent path contents,
 	 * e.g. for {@code C:/Window} it will yield {@code C:/Windows}.
-	 *
-	 * @todo support unix-like systems which are not case-insensitive
 	 */
 	def static String[] suggestPathCompletion(String absolutePath) {
 		val suggestions = new ArrayList<String>
+		if (absolutePath === null || absolutePath.empty) {
+			return suggestions
+		}
 
 		// first, try to complete what's given
 		val givenFile = new File(absolutePath)
 		val givenPathExists = givenFile.exists
 		if (givenPathExists) {
 			val path = normalize(givenFile.absolutePath)
-			val givenPathEndsWithSlash = absolutePath.charAt(absolutePath.length - 1).equals("/".charAt(0))
+			val givenPathEndsWithSlash = absolutePath.endsWith("/") || absolutePath.endsWith("\\")
 
 			// check for letter case
-			if (!path.equals(absolutePath) && !(path+'/').equals(absolutePath)) {
+			if (!path.equals(absolutePath) && !(path + '/').equals(absolutePath)) {
 				suggestions.add(path)
 				return suggestions
 			}
@@ -68,28 +102,37 @@ public abstract class PathUtils {
 		}
 
 		// now try to cut out a segment placed after latest path delimiter ('/' or '\')
-		val segments = absolutePath.split('''[/\\]''')
-		val folderPath = segments.stream
-			.limit(if (givenPathExists) segments.size else segments.size - 1)
-			.collect(Collectors.joining('/'))
+		val normalizedInput = normalize(absolutePath)
+		val segments = normalizedInput.split("/")
+		var folderPath = segments.stream
+			.limit(if (givenPathExists) segments.size else Math.max(0, segments.size - 1))
+			.collect(Collectors.joining("/"))
+
+		if (folderPath.empty && normalizedInput.startsWith("/")) {
+			folderPath = "/"
+		}
 
 		val file = new File(folderPath)
 		if (file.isDirectory) {
 			var contents = file.list
+			if (contents === null) {
+				return suggestions
+			}
 
-			if (!givenPathExists) {
+			if (!givenPathExists && segments.size > 0) {
 				val completionSegment = segments.last
 
 				// list all matching contents of directory
 				val caseInsensitiveStartsWith = Pattern.compile(
-					'^' + completionSegment,
+					'^' + Pattern.quote(completionSegment),
 					Pattern.UNICODE_CHARACTER_CLASS.bitwiseOr(Pattern.CASE_INSENSITIVE)
 				)
 
+				val resolvedFolderPath = folderPath
 				contents = contents
 					.filter[path |
-						val npath = normalize(folderPath + '/' + path)
-						val fileName = npath.substring(npath.lastIndexOf('/')+1)
+						val npath = normalize(resolvedFolderPath + '/' + path)
+						val fileName = npath.substring(npath.lastIndexOf('/') + 1)
 						caseInsensitiveStartsWith.matcher(fileName).find
 					]
 			}

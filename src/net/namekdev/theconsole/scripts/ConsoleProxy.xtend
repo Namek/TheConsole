@@ -5,28 +5,27 @@ import net.namekdev.theconsole.view.api.IWindowController
 
 class ConsoleProxy {
 	IConsoleOutput consoleOutput
-	IWindowController windowController
+	public val IWindowController window
 
 	new(IConsoleOutput consoleOutput, IWindowController windowController) {
 		this.consoleOutput = consoleOutput
-		this.windowController = windowController
+		this.window = windowController
 	}
 
-	def void log(String text) {
-		consoleOutput.addTextEntry(text);
+	def void log(Object text) {
+		consoleOutput.addTextEntry(String.valueOf(text))
 	}
 
 	/**
-	 *
 	 * @param text
 	 * @param colorHex Hex in format 0xRRGGBB, example red: 0xFF0000.
 	 */
-	def void log(String text, int colorHex) {
-		consoleOutput.addTextEntry(text, colorHex)
+	def void log(Object text, int colorHex) {
+		consoleOutput.addTextEntry(String.valueOf(text), colorHex)
 	}
 
-	def void error(String text) {
-		consoleOutput.addErrorEntry(text)
+	def void error(Object text) {
+		consoleOutput.addErrorEntry(String.valueOf(text))
 	}
 
 	def void clear() {
@@ -34,6 +33,6 @@ class ConsoleProxy {
 	}
 
 	def void hide() {
-		windowController.setVisible(false)
+		window.setVisible(false)
 	}
 }

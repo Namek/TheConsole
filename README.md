@@ -1,12 +1,12 @@
 ## The Console
 
-JavaScript-able shell. Made on top of Java 8 and JavaFX.
+JavaScript-able shell. Made on top of Java 21, OpenJFX 21, and GraalJS.
 
 ![The Console](https://namek.github.io/TheConsole/screenshots/ss1.png)
 
 ### Features:
 
-* custom scripts to be called as commands
+* custom scripts to be called as commands (modern ES2023+ JavaScript via GraalJS, with Nashorn compatibility for legacy scripts)
 * command aliasing
 * **auto-reloading** of scripts when script file is modified
 * command **invocation history** like in bash (keys UP, DOWN)
@@ -31,13 +31,38 @@ JavaScript-able shell. Made on top of Java 8 and JavaFX.
 
 1. Latest released build can be found on [releases page](https://github.com/Namek/TheConsole/releases/).
 
-2. To toggle visibility of The Console hit ``CTRL + ` ``.
+2. To toggle visibility of The Console hit ``CTRL + ` ``. (On macOS, grant Accessibility permission under **System Settings → Privacy & Security → Accessibility** for the global hotkey.)
 
-3. The Console by itself can't do much besides running JavaScript. Just go into `%APPDATA/TheConsole/scripts` (create if doesn't exists) and create some `.js` files. Every single `.js` file (which doesn't belong to some module) is a command name, i.e. `currency.js` can be called using `currency` command.
+3. The Console by itself can't do much besides running JavaScript. Put `.js` files in your scripts folder:
+   * **Windows:** `%APPDATA%\TheConsole\scripts`
+   * **macOS:** `~/Library/Application Support/TheConsole/scripts`
+   * **Linux:** `~/.config/TheConsole/scripts`
 
-## Build from sources
+   Every single `.js` file (which doesn't belong to a module) becomes a command name, e.g. `currency.js` can be called using the `currency` command.
 
-Launch `mvn clean package -Dmaven.test.skip=true` to get `target/theconsole-{version}.jar`.
+## Build and run from sources
+
+Requires **JDK 21** (Maven is bundled via Maven Wrapper).
+
+* **Run tests:**
+  ```sh
+  ./mvnw test          # macOS / Linux
+  .\mvnw.cmd test      # Windows
+  ```
+* **Run directly (dev):**
+  ```sh
+  ./mvnw compile exec:exec
+  ```
+* **Build native app-image (`jpackage`):**
+  ```sh
+  ./mvnw clean package -Pnative-package
+  ```
+  Produces a self-contained app with bundled runtime in `target/dist/`:
+  * **Windows:** `target/dist/TheConsole/TheConsole.exe`
+  * **macOS:** `target/dist/TheConsole.app`
+  * **Linux:** `target/dist/TheConsole/bin/TheConsole`
+
+  Pass `-showOnStart` to display the window immediately on startup.
 
 
 ## APIs and help

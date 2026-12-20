@@ -1,41 +1,57 @@
 package net.namekdev.theconsole.scripts.execution
 
-import java.util.function.Function
-import javax.script.Bindings
-import javax.script.Invocable
-import javax.script.ScriptContext
-import javax.script.ScriptEngine
-import javax.script.ScriptEngineManager
-import javax.script.ScriptException
+import java.util.List
+import org.graalvm.polyglot.Context
+import org.graalvm.polyglot.Engine
+import org.graalvm.polyglot.HostAccess
+import org.graalvm.polyglot.PolyglotException
+import org.graalvm.polyglot.Value
+import org.graalvm.polyglot.io.IOAccess
 
 /**
- * Describes JavaScript environment that consists of useful bindings specific to The Software.
+ * Describes JavaScript environment that consists of useful bindings specific to The Console.
+ * Backed by GraalJS (ES2023+ with Nashorn compatibility enabled for legacy scripts).
  */
-class JavaScriptEnvironment {
-	val ScriptEngineManager engineManager
-	var ScriptEngine engine
-	var Invocable invocable
-	var Bindings engineBindings
+class JavaScriptEnvironment implements AutoCloseable {
+	static val Engine SHARED_ENGINE = Engine.newBuilder("js")
+		.option("engine.WarnInterpreterOnly", "false")
+		.build()
+
+	val Object contextLock = new Object()
+	val Context context
+	var boolean closed = false
 
 	public val tempArgs = new TemporaryArgs
 
 
 	new() {
-		engineManager = new ScriptEngineManager()
-		engine = engineManager.getEngineByName("nashorn")
-		invocable = engine as Invocable
-		engineBindings = engine.getBindings(ScriptContext.ENGINE_SCOPE)
+		context = Context.newBuilder("js")
+			.engine(SHARED_ENGINE)
+			.allowHostAccess(HostAccess.ALL)
+			.allowHostClassLookup([className | true])
+			.allowIO(IOAccess.ALL)
+			.allowCreateThread(true)
+			.allowExperimentalOptions(true)
+			.option("js.nashorn-compat", "true")
+			.option("js.ecmascript-version", "latest")
+			.build()
 
-		bindObject("JavaClass", new Function<String, Class<?>>() {
-			override apply(String className) {
-				try {
-					return Class.forName(className)
-				}
-				catch (Exception exc) {
-					throw new RuntimeException(exc)
-				}
+		// Backwards-compatible helper for legacy Nashorn scripts using JavaClass('...') or JavaClass('...').static
+		eval('''
+			function JavaClass(className) {
+				var hostType = Java.type(className);
+				var clazz = hostType.class;
+				return new Proxy({}, {
+					get: function(_, prop) {
+						if (prop === 'static') {
+							return hostType;
+						}
+						var val = clazz[prop];
+						return typeof val === 'function' ? function() { return val.apply(clazz, arguments); } : val;
+					}
+				});
 			}
-		})
+		''')
 
 		bindClass("System", typeof(System))
 		bindObject("TemporaryArgs", tempArgs)
@@ -46,25 +62,49 @@ class JavaScriptEnvironment {
 	}
 
 	def void bindClass(String variableName, String classPath) {
-		try {
-			engine.eval("var " + variableName + " = JavaClass('" + classPath + "').static")
+		synchronized (contextLock) {
+			if (closed) { return }
+			try {
+				context.eval("js", "var " + variableName + " = Java.type('" + classPath + "');")
+			}
+			catch (PolyglotException e) { }
 		}
-		catch (ScriptException e) { }
 	}
 
 	def void bindObject(String variableName, Object obj) {
-		try {
-			engineBindings.put(variableName, obj)
+		synchronized (contextLock) {
+			if (closed) { return }
+			try {
+				context.getBindings("js").putMember(variableName, obj)
+			}
+			catch (Exception exc) { }
 		}
-		catch (Exception exc) { }
 	}
 
 	def void unbindObject(String variableName) {
-		engineBindings.remove(variableName)
+		synchronized (contextLock) {
+			if (closed) { return }
+			val bindings = context.getBindings("js")
+			if (bindings.hasMember(variableName)) {
+				try {
+					bindings.removeMember(variableName)
+				}
+				catch (UnsupportedOperationException exc) {
+					bindings.putMember(variableName, null)
+				}
+			}
+		}
 	}
 
 	def Object getObject(String variableName) {
-		engine.get(variableName)
+		synchronized (contextLock) {
+			if (closed) return null
+			val bindings = context.getBindings("js")
+			if (!bindings.hasMember(variableName)) {
+				return null
+			}
+			return unwrapValue(bindings.getMember(variableName))
+		}
 	}
 
 	def Object evalInScope(String code) {
@@ -72,20 +112,104 @@ class JavaScriptEnvironment {
 	}
 
 	def Object eval(String code) {
-		var ret = null as Object
-
-		try {
-			ret = engine.eval(code, engineBindings)
-		}
-		catch (Exception exc) {
-			ret = exc
-
-			if (!(exc instanceof ScriptException)) {
+		synchronized (contextLock) {
+			if (closed) return null
+			try {
+				val value = context.eval("js", code)
+				return unwrapValue(value)
+			}
+			catch (PolyglotException exc) {
+				if (exc.isHostException) {
+					val hostExc = exc.asHostException
+					if (hostExc instanceof ScriptAssertError) {
+						throw hostExc
+					}
+					if (hostExc instanceof Error) {
+						throw hostExc
+					}
+				}
+				return exc
+			}
+			catch (Exception exc) {
 				exc.printStackTrace()
+				return exc
 			}
 		}
+	}
 
-		return ret
+	override void close() {
+		synchronized (contextLock) {
+			if (!closed) {
+				closed = true
+				context.close(true)
+			}
+		}
+	}
+
+	def private static Object unwrapValue(Value value) {
+		if (value === null || value.isNull) {
+			return null
+		}
+		if (value.isHostObject) {
+			return value.asHostObject()
+		}
+		if (value.isString) {
+			return value.asString()
+		}
+		if (value.isBoolean) {
+			return value.asBoolean()
+		}
+		if (value.isNumber) {
+			if (value.fitsInInt) {
+				return value.asInt()
+			}
+			if (value.fitsInLong) {
+				return value.asLong()
+			}
+			return value.asDouble()
+		}
+		return value
+	}
+
+	def static String[] toStringArray(Object ret) {
+		if (ret === null) {
+			return #[]
+		}
+		if (ret instanceof String[]) {
+			return ret
+		}
+		if (ret instanceof String) {
+			return #[ret]
+		}
+		if (ret instanceof Value) {
+			if (ret.hasArrayElements) {
+				val size = ret.arraySize as int
+				val String[] arr = newArrayOfSize(size)
+				for (var i = 0; i < size; i++) {
+					val elem = ret.getArrayElement(i)
+					arr.set(i, if (elem === null || elem.isNull) null else elem.toString())
+				}
+				return arr
+			}
+			return #[]
+		}
+		if (ret instanceof List<?>) {
+			val String[] arr = newArrayOfSize(ret.size)
+			for (var i = 0; i < ret.size; i++) {
+				val elem = ret.get(i)
+				arr.set(i, if (elem === null) null else elem.toString())
+			}
+			return arr
+		}
+		if (ret instanceof Object[]) {
+			val String[] arr = newArrayOfSize(ret.length)
+			for (var i = 0; i < ret.length; i++) {
+				val elem = ret.get(i)
+				arr.set(i, if (elem === null) null else elem.toString())
+			}
+			return arr
+		}
+		return #[]
 	}
 
 

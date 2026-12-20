@@ -1,13 +1,11 @@
 package net.namekdev.theconsole.modules
 
-import com.google.common.base.Charsets
-import com.google.common.io.Resources
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.Map
 import java.util.TreeMap
-import jdk.nashorn.api.scripting.ScriptObjectMirror
 import net.namekdev.theconsole.commands.CommandManager
 import net.namekdev.theconsole.repl.ReplManager
 import net.namekdev.theconsole.scripts.execution.JavaScriptEnvironment
@@ -157,20 +155,20 @@ class ModuleManager {
 
 		// get current list of commands
 		val cmds = tmpJsEnv.eval('''«module.variableName».commands''')
-		if (cmds != null) {
+		if (cmds !== null) {
 			val ret = tmpJsEnv.eval('''
-				Java.to(Object.keys(«module.variableName».commands))
+				Object.keys(«module.variableName».commands)
 			''')
-			val commands = (ret as Object[]).map[el | el as String]
+			val commands = JavaScriptEnvironment.toStringArray(ret).toList
 
 			// load/unload commands
 			module.refreshCommands(this.commandManager, commands)
 		}
 
 		// module may or may have had implement REPL
-		val replObj = tmpJsEnv.eval('''«module.variableName».commandLineHandler''') as ScriptObjectMirror
+		val replObj = tmpJsEnv.eval('''«module.variableName».commandLineHandler''')
 		val replName = module.name
-		val hasRepl = module.refreshRepl(replManager, replName, replObj != null)
+		val hasRepl = module.refreshRepl(replManager, replName, replObj !== null)
 
 		consoleContextProvider.contexts.forEach[context |
 			// if this REPL was used in any context then replace it with a new object or reset to default one
@@ -200,7 +198,7 @@ class ModuleManager {
 		// load module and leave it as a global variable «name»
 		try {
 			val ret = jsEnv.eval('''
-				var «module.variableName» = require("«module.relativeEntryFilePath»")
+				globalThis["«module.variableName»"] = require("«module.relativeEntryFilePath»")
 
 				«IF callLoadHooks»
 				if («module.variableName».onload)
@@ -272,8 +270,13 @@ class ModuleManager {
 
 	private def void initRequireJs(JavaScriptEnvironment jsEnv) {
 		val scriptsDir = PathUtils.scriptsDir.toString().replace('\\', '/')
-		val requireJsCode = Resources.toString(this.class.getResource("require.js"), Charsets.UTF_8)
-			+ '.localDir = "' + scriptsDir + '"'
+		val stream = this.class.getResourceAsStream("require.js")
+		val requireJsSource = try {
+			new String(stream.readAllBytes(), StandardCharsets.UTF_8)
+		} finally {
+			stream.close()
+		}
+		val requireJsCode = requireJsSource + '.localDir = "' + scriptsDir + '"'
 
 		jsEnv.eval(requireJsCode)
 	}

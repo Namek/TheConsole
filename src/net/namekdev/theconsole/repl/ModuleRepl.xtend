@@ -4,7 +4,6 @@ import net.namekdev.theconsole.commands.api.ICommandLineHandler
 import net.namekdev.theconsole.commands.api.ICommandLineUtils
 import net.namekdev.theconsole.modules.Module
 import net.namekdev.theconsole.state.api.IConsoleContext
-import javax.script.ScriptException
 
 class ModuleRepl implements ICommandLineHandler {
 	val Module  module
@@ -34,8 +33,8 @@ class ModuleRepl implements ICommandLineHandler {
 				}
 			''')
 
-			if (ret instanceof ScriptException) {
-				context.output.addErrorEntry((ret as ScriptException).toString)
+			if (ret instanceof Exception) {
+				context.output.addErrorEntry(ret.toString)
 			}
 		}
 		catch (Exception exc) {
@@ -59,7 +58,7 @@ class ModuleRepl implements ICommandLineHandler {
 				var clh = «module.variableName».commandLineHandler;
 				var fn = clh.handleCompletion;
 				if (fn) {
-					return fn.apply(clh, TemporaryArgs.args)
+					return fn.apply(clh, Java.from(TemporaryArgs.args))
 				}
 			''')
 		}
@@ -77,12 +76,12 @@ class ModuleRepl implements ICommandLineHandler {
 				var clh = «module.variableName».commandLineHandler;
 				var fn = clh.handleExecution;
 				if (fn) {
-					fn.apply(clh, TemporaryArgs.args)
+					fn.apply(clh, Java.from(TemporaryArgs.args))
 				}
 			''')
 
-			if (ret instanceof ScriptException) {
-				context.output.addErrorEntry((ret as ScriptException).toString)
+			if (ret instanceof Exception) {
+				context.output.addErrorEntry(ret.toString)
 				return true
 			}
 
@@ -102,7 +101,7 @@ class ModuleRepl implements ICommandLineHandler {
 		try {
 			context.jsEnv.evalInScope('''
 				var clh = «module.variableName».commandLineHandler;
-				var fn = clh.handleCompletion;
+				var fn = clh.dispose;
 				if (fn) {
 					return fn.apply(clh)
 				}

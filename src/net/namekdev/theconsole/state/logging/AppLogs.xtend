@@ -1,14 +1,26 @@
 package net.namekdev.theconsole.state.logging
 
-import rx.Observable
 import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.function.Consumer
 
 class AppLogs {
-	val logs = new ArrayList<AppLog>
-	public val observable = Observable.from(logs)
+	val List<AppLog> logs = new ArrayList<AppLog>
+	val List<Consumer<AppLog>> subscribers = new CopyOnWriteArrayList<Consumer<AppLog>>
+
+	interface Subscription {
+		def void unsubscribe()
+	}
 
 	def void log(String text, boolean isError) {
-		logs.add(new AppLog(text, isError))
+		val entry = new AppLog(text, isError)
+		synchronized (logs) {
+			logs.add(entry)
+		}
+		for (subscriber : subscribers) {
+			subscriber.accept(entry)
+		}
 	}
 
 	def void log(String text) {
@@ -17,5 +29,19 @@ class AppLogs {
 
 	def void error(String text) {
 		log(text, true)
+	}
+
+	def Subscription subscribe(Consumer<AppLog> listener) {
+		var List<AppLog> snapshot
+		synchronized (logs) {
+			snapshot = new ArrayList<AppLog>(logs)
+			subscribers.add(listener)
+		}
+		for (entry : snapshot) {
+			listener.accept(entry)
+		}
+		return [
+			subscribers.remove(listener)
+		]
 	}
 }

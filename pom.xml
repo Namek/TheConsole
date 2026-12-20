@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>net.namekdev.theconsole</groupId>
 	<artifactId>theconsole</artifactId>
-	<version>0.2</version>
+	<version>0.2.0</version>
 	<name>The Console</name>
+	<description>JavaScript-able shell made on top of Java 21, JavaFX, and GraalJS.</description>
 	<url>https://github.com/Namek/TheConsole</url>
+
 	<properties>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <xtend.version>2.9.2</xtend.version>
-        <junit.version>4.12</junit.version>
-        <mockito.version>1.10.19</mockito.version>
-        <powermock.version>1.6.4</powermock.version>
-        <hamcrest.version>1.2.1</hamcrest.version>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<maven.compiler.release>21</maven.compiler.release>
+		<java.version>21</java.version>
+		<xtend.version>2.45.0</xtend.version>
+		<javafx.version>21.0.10</javafx.version>
+		<graaljs.version>24.2.2</graaljs.version>
+		<jnativehook.version>2.2.2</jnativehook.version>
+		<minimal-json.version>0.9.5</minimal-json.version>
+		<reflections.version>0.10.2</reflections.version>
+		<junit.version>4.13.2</junit.version>
+		<mockito.version>5.16.1</mockito.version>
+		<hamcrest.version>2.2</hamcrest.version>
+		<jpackage.input>${project.build.directory}/jpackage-input</jpackage.input>
+		<jpackage.destination>${project.build.directory}/dist</jpackage.destination>
 	</properties>
-	<repositories>
-		<repository>
-			<id>poolborges-github-thirdparty</id>
-			<name>poolborges-github</name>
-			<url>https://github.com/poolborges/maven/raw/master/thirdparty/</url>
-		</repository>
-		<repository>
-			<id>jitpack.io</id>
-			<url>https://jitpack.io</url>
-		</repository>
-	</repositories>
+
 	<build>
 		<sourceDirectory>${basedir}/src</sourceDirectory>
 		<testSourceDirectory>${project.basedir}/test</testSourceDirectory>
@@ -42,7 +42,7 @@
 
 		<plugins>
 			<plugin>
-				<groupId>org.eclipse.xtend</groupId>
+				<groupId>org.eclipse.xtext</groupId>
 				<artifactId>xtend-maven-plugin</artifactId>
 				<version>${xtend.version}</version>
 				<executions>
@@ -58,100 +58,233 @@
 				<configuration>
 					<outputDirectory>${project.build.directory}/xtend-gen/main</outputDirectory>
 					<testOutputDirectory>${project.build.directory}/xtend-gen/test</testOutputDirectory>
+					<javaSourceVersion>${java.version}</javaSourceVersion>
 				</configuration>
 			</plugin>
+
 			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
-				<version>3.5.1</version>
+				<version>3.13.0</version>
 				<configuration>
-					<source>1.8</source>
-					<target>1.8</target>
+					<release>${java.version}</release>
 				</configuration>
 			</plugin>
+
 			<plugin>
-				<artifactId>maven-assembly-plugin</artifactId>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<version>3.5.2</version>
+				<configuration>
+					<argLine>-Dpolyglot.engine.WarnInterpreterOnly=false -XX:+EnableDynamicAgentLoading</argLine>
+				</configuration>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>3.4.2</version>
 				<configuration>
 					<archive>
 						<manifest>
 							<mainClass>net.namekdev.theconsole.Main</mainClass>
 						</manifest>
 					</archive>
-					<descriptorRefs>
-						<descriptorRef>jar-with-dependencies</descriptorRef>
-					</descriptorRefs>
-					<appendAssemblyId>false</appendAssemblyId>
 				</configuration>
-				<executions>
-					<execution>
-						<id>make-assembly</id>
-						<phase>package</phase>
-						<goals>
-							<goal>single</goal>
-						</goals>
-					</execution>
-				</executions>
 			</plugin>
+
 			<plugin>
-				<artifactId>maven-surefire-plugin</artifactId>
-				<version>2.19.1</version>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<version>3.5.0</version>
+				<configuration>
+					<executable>${java.home}/bin/java</executable>
+					<arguments>
+						<argument>-Dpolyglot.engine.WarnInterpreterOnly=false</argument>
+						<argument>-classpath</argument>
+						<classpath/>
+						<argument>net.namekdev.theconsole.Main</argument>
+						<argument>-showOnStart</argument>
+					</arguments>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<profile>
+			<id>native-package</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-dependency-plugin</artifactId>
+						<version>3.8.1</version>
+						<executions>
+							<execution>
+								<id>copy-dependencies-for-jpackage</id>
+								<phase>prepare-package</phase>
+								<goals>
+									<goal>copy-dependencies</goal>
+								</goals>
+								<configuration>
+									<includeScope>runtime</includeScope>
+									<outputDirectory>${jpackage.input}</outputDirectory>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-resources-plugin</artifactId>
+						<version>3.3.1</version>
+						<executions>
+							<execution>
+								<id>copy-main-jar-for-jpackage</id>
+								<phase>package</phase>
+								<goals>
+									<goal>copy-resources</goal>
+								</goals>
+								<configuration>
+									<outputDirectory>${jpackage.input}</outputDirectory>
+									<resources>
+										<resource>
+											<directory>${project.build.directory}</directory>
+											<includes>
+												<include>${project.build.finalName}.jar</include>
+											</includes>
+										</resource>
+									</resources>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+
+					<plugin>
+						<groupId>org.panteleyev</groupId>
+						<artifactId>jpackage-maven-plugin</artifactId>
+						<version>1.9.0</version>
+						<executions>
+							<execution>
+								<id>build-app-image</id>
+								<phase>package</phase>
+								<goals>
+									<goal>jpackage</goal>
+								</goals>
+							</execution>
+						</executions>
+						<configuration>
+							<name>TheConsole</name>
+							<appVersion>${project.version}</appVersion>
+							<vendor>NamekDev</vendor>
+							<description>JavaScript-able shell</description>
+							<type>APP_IMAGE</type>
+							<input>${jpackage.input}</input>
+							<destination>${jpackage.destination}</destination>
+							<removeDestination>true</removeDestination>
+							<mainJar>${project.build.finalName}.jar</mainJar>
+							<mainClass>net.namekdev.theconsole.Main</mainClass>
+							<macPackageIdentifier>net.namekdev.theconsole</macPackageIdentifier>
+							<macPackageName>TheConsole</macPackageName>
+							<javaOptions>
+								<option>-Dpolyglot.engine.WarnInterpreterOnly=false</option>
+							</javaOptions>
+							<addModules>
+								<addModule>java.base</addModule>
+								<addModule>java.desktop</addModule>
+								<addModule>java.logging</addModule>
+								<addModule>java.management</addModule>
+								<addModule>java.naming</addModule>
+								<addModule>java.net.http</addModule>
+								<addModule>java.scripting</addModule>
+								<addModule>java.sql</addModule>
+								<addModule>java.xml</addModule>
+								<addModule>jdk.crypto.ec</addModule>
+								<addModule>jdk.jsobject</addModule>
+								<addModule>jdk.localedata</addModule>
+								<addModule>jdk.unsupported</addModule>
+								<addModule>jdk.unsupported.desktop</addModule>
+								<addModule>jdk.xml.dom</addModule>
+							</addModules>
+							<jLinkOptions>
+								<jLinkOption>--strip-debug</jLinkOption>
+								<jLinkOption>--no-header-files</jLinkOption>
+								<jLinkOption>--no-man-pages</jLinkOption>
+								<jLinkOption>--compress=zip-6</jLinkOption>
+							</jLinkOptions>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
+
 	<dependencies>
 		<dependency>
-			<groupId>org.eclipse.xtend</groupId>
+			<groupId>org.eclipse.xtext</groupId>
 			<artifactId>org.eclipse.xtend.lib</artifactId>
 			<version>${xtend.version}</version>
 		</dependency>
+
+		<!-- OpenJFX 21 (auto-selects win / mac / mac-aarch64 / linux classifiers) -->
 		<dependency>
-			<groupId>com.1stleg</groupId>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-controls</artifactId>
+			<version>${javafx.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-fxml</artifactId>
+			<version>${javafx.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-web</artifactId>
+			<version>${javafx.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-swing</artifactId>
+			<version>${javafx.version}</version>
+		</dependency>
+
+		<!-- GraalJS Community Edition (MIT / UPL) -->
+		<dependency>
+			<groupId>org.graalvm.polyglot</groupId>
+			<artifactId>polyglot</artifactId>
+			<version>${graaljs.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.graalvm.polyglot</groupId>
+			<artifactId>js-community</artifactId>
+			<version>${graaljs.version}</version>
+			<type>pom</type>
+		</dependency>
+
+		<dependency>
+			<groupId>com.github.kwhat</groupId>
 			<artifactId>jnativehook</artifactId>
-			<version>2.0.2</version>
+			<version>${jnativehook.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>com.eclipsesource.minimal-json</groupId>
 			<artifactId>minimal-json</artifactId>
-			<version>0.9.4</version>
-		</dependency>
-		<dependency>
-			<groupId>io.reactivex</groupId>
-			<artifactId>rxjava</artifactId>
-			<version>1.1.5</version>
-		</dependency>
-		<dependency>
-			<groupId>it.sauronsoftware</groupId>
-			<artifactId>junique</artifactId>
-			<version>1.0.4</version>
-			<type>jar</type>
-		</dependency>
-		<dependency>
-			<groupId>com.github.pepperonas</groupId>
-			<artifactId>FxIconics</artifactId>
-			<version>cd7160eb99</version>
+			<version>${minimal-json.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.reflections</groupId>
 			<artifactId>reflections</artifactId>
-			<version>0.9.10</version>
+			<version>${reflections.version}</version>
 		</dependency>
 		<dependency>
-			<groupId>org.powermock</groupId>
-			<artifactId>powermock-module-junit4</artifactId>
-			<version>${powermock.version}</version>
-			<scope>test</scope>
+			<groupId>org.slf4j</groupId>
+			<artifactId>slf4j-nop</artifactId>
+			<version>1.7.36</version>
+			<scope>runtime</scope>
 		</dependency>
-		<dependency>
-			<groupId>org.powermock</groupId>
-			<artifactId>powermock-api-mockito</artifactId>
-			<version>${powermock.version}</version>
-			<scope>test</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.mockito</groupId>
-			<artifactId>mockito-core</artifactId>
-			<version>${mockito.version}</version>
-			<scope>test</scope>
-		</dependency>
+
+		<!-- Testing -->
 		<dependency>
 			<groupId>junit</groupId>
 			<artifactId>junit</artifactId>
@@ -166,8 +299,14 @@
 		</dependency>
 		<dependency>
 			<groupId>org.hamcrest</groupId>
-			<artifactId>hamcrest-library</artifactId>
+			<artifactId>hamcrest</artifactId>
 			<version>${hamcrest.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-core</artifactId>
+			<version>${mockito.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

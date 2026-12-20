@@ -1,6 +1,5 @@
 package net.namekdev.theconsole.state
 
-import java.util.function.BiConsumer
 import net.namekdev.theconsole.commands.api.ICommandLineService
 import net.namekdev.theconsole.scripts.ConsoleProxy
 import net.namekdev.theconsole.scripts.execution.JavaScriptEnvironment
@@ -47,17 +46,14 @@ class ConsoleContext implements IConsoleContext {
 		jsEnv.bindObject("Utils", jsUtils)
 		jsEnv.bindObject("console", proxy)
 
-		jsEnv.bindObject("assert", new BiConsumer<Boolean, String> {
-			override accept(Boolean condition, String error) {
-				jsUtils.assertError(condition, error)
+		jsEnv.eval('''
+			function assert(condition, error) {
+				Utils.assertError(Boolean(condition), error === undefined || error === null ? "" : String(error));
 			}
-		})
-
-		jsEnv.bindObject("assertInfo", new BiConsumer<Boolean, String> {
-			override accept(Boolean condition, String text) {
-				jsUtils.assertInfo(condition, text)
+			function assertInfo(condition, text) {
+				Utils.assertInfo(Boolean(condition), text === undefined || text === null ? "" : String(text));
 			}
-		})
+		''')
 
 		return jsEnv
 	}
@@ -72,7 +68,7 @@ class ConsoleContext implements IConsoleContext {
 		return runUnscopedJs(
 			"(function(args, Storage, argToComplete) {"
 			+ code +
-			"})(Java.from(TemporaryArgs.args), TemporaryArgs.context.Storage, TemporaryArgs.context.argToComplete)"
+			"})(TemporaryArgs.args ? Java.from(TemporaryArgs.args) : null, TemporaryArgs.context.Storage, TemporaryArgs.context.argToComplete)"
 		)
 	}
 
@@ -105,5 +101,9 @@ class ConsoleContext implements IConsoleContext {
 
 	override getCommandLineService() {
 		return commandLineService
+	}
+
+	def void dispose() {
+		jsEnv.close()
 	}
 }
