@@ -1,6 +1,6 @@
 ## The Console
 
-JavaScript-able shell. Made on top of Java 21, OpenJFX 21, and GraalJS.
+JavaScript-able shell. Made on top of Kotlin, Java 21, OpenJFX 21, and GraalJS.
 
 ![The Console](https://namek.github.io/TheConsole/screenshots/ss1.png)
 
@@ -41,6 +41,16 @@ JavaScript-able shell. Made on top of Java 21, OpenJFX 21, and GraalJS.
 
    Every single `.js` file (which doesn't belong to a module) becomes a command name, e.g. `currency.js` can be called using the `currency` command.
 
+### Keyboard shortcuts
+
+* ``CTRL + ` `` — toggle console visibility
+* `TAB` — list / auto-complete commands and arguments
+* `UP` / `DOWN` — navigate command history
+* `CTRL + T` / `CTRL + W` — open / close tab
+* `CTRL + PAGE UP` / `DOWN` — switch tab
+* `CTRL + E` — reset active REPL to default command handler
+* `CTRL + +` / `-` / `0` — increase / decrease / reset font size
+
 ## Build and run from sources
 
 Requires **JDK 21** (Maven is bundled via Maven Wrapper).
@@ -52,11 +62,13 @@ Requires **JDK 21** (Maven is bundled via Maven Wrapper).
   ```
 * **Run directly (dev):**
   ```sh
-  ./mvnw compile exec:exec
+  ./mvnw compile exec:exec          # macOS / Linux
+  .\mvnw.cmd compile exec:exec      # Windows
   ```
 * **Build native app-image (`jpackage`):**
   ```sh
-  ./mvnw clean package -Pnative-package
+  ./mvnw clean package -Pnative-package          # macOS / Linux
+  .\mvnw.cmd clean package -Pnative-package      # Windows
   ```
   Produces a self-contained app with bundled runtime in `target/dist/`:
   * **Windows:** `target/dist/TheConsole/TheConsole.exe`

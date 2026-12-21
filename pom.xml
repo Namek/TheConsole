@@ -6,14 +6,13 @@
 	<artifactId>theconsole</artifactId>
 	<version>0.2.0</version>
 	<name>The Console</name>
-	<description>JavaScript-able shell made on top of Java 21, JavaFX, and GraalJS.</description>
+	<description>JavaScript-able shell made on top of Kotlin, Java 21, JavaFX, and GraalJS.</description>
 	<url>https://github.com/Namek/TheConsole</url>
 
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<maven.compiler.release>21</maven.compiler.release>
 		<java.version>21</java.version>
-		<xtend.version>2.45.0</xtend.version>
+		<kotlin.version>2.5.0</kotlin.version>
 		<javafx.version>21.0.10</javafx.version>
 		<graaljs.version>24.2.2</graaljs.version>
 		<jnativehook.version>2.2.2</jnativehook.version>
@@ -42,23 +41,28 @@
 
 		<plugins>
 			<plugin>
-				<groupId>org.eclipse.xtext</groupId>
-				<artifactId>xtend-maven-plugin</artifactId>
-				<version>${xtend.version}</version>
+				<groupId>org.jetbrains.kotlin</groupId>
+				<artifactId>kotlin-maven-plugin</artifactId>
+				<version>${kotlin.version}</version>
 				<executions>
 					<execution>
+						<id>compile</id>
+						<phase>process-sources</phase>
 						<goals>
 							<goal>compile</goal>
-							<goal>testCompile</goal>
-							<goal>xtend-install-debug-info</goal>
-							<goal>xtend-test-install-debug-info</goal>
+						</goals>
+					</execution>
+					<execution>
+						<id>test-compile</id>
+						<phase>process-test-sources</phase>
+						<goals>
+							<goal>test-compile</goal>
 						</goals>
 					</execution>
 				</executions>
 				<configuration>
-					<outputDirectory>${project.build.directory}/xtend-gen/main</outputDirectory>
-					<testOutputDirectory>${project.build.directory}/xtend-gen/test</testOutputDirectory>
-					<javaSourceVersion>${java.version}</javaSourceVersion>
+					<jvmTarget>${java.version}</jvmTarget>
+					<jdkRelease>${java.version}</jdkRelease>
 				</configuration>
 			</plugin>
 
@@ -222,9 +226,9 @@
 
 	<dependencies>
 		<dependency>
-			<groupId>org.eclipse.xtext</groupId>
-			<artifactId>org.eclipse.xtend.lib</artifactId>
-			<version>${xtend.version}</version>
+			<groupId>org.jetbrains.kotlin</groupId>
+			<artifactId>kotlin-stdlib</artifactId>
+			<version>${kotlin.version}</version>
 		</dependency>
 
 		<!-- OpenJFX 21 (auto-selects win / mac / mac-aarch64 / linux classifiers) -->

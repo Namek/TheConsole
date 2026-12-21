@@ -41,10 +41,10 @@ Each subfolder contains an `index.js` evaluated once per tab.
 | Module | Provides | Description |
 | --- | --- | --- |
 | [`modules/filesystem/`](modules/filesystem/index.js) | Commands: `pwd`, `cd`, `ls`, `cat` | Stateful filesystem navigation with persistent working directory in `Storage`, `~` expansion, and relative/absolute path TAB completion. |
-| [`modules/bash_repl/`](modules/bash_repl/index.js) | REPL (`repl .../bash_repl`) | Persistent Bash REPL with auto-detection on Windows (Git Bash, MSYS2, Cygwin, WSL), macOS, and Linux, plus `compgen` TAB completion. Optionally set `bashPath` in module storage to override the executable path. |
-| [`modules/js_repl/`](modules/js_repl/index.js) | REPL (`repl .../js_repl`) | Custom JavaScript REPL demonstrating the full `commandLineHandler` lifecycle (`init`, `handleCompletion`, `handleExecution`, `dispose`) with property TAB completion. |
-| [`modules/rpn_repl/`](modules/rpn_repl/index.js) | REPL (`repl .../rpn_repl`) | Interactive Reverse Polish Notation calculator REPL (e.g. `3 4 + 2 *` → `14`) with arithmetic, math functions, stack operators, and TAB completion. |
+| [`modules/bash_repl/`](modules/bash_repl/index.js) | REPL (`repl set .../bash_repl`) | Persistent Bash REPL with auto-detection on Windows (Git Bash, MSYS2, Cygwin, WSL), macOS, and Linux, plus `compgen` TAB completion. Optionally set `bashPath` in module storage to override the executable path. |
+| [`modules/js_repl/`](modules/js_repl/index.js) | REPL (`repl set .../js_repl`) | Custom JavaScript REPL demonstrating the full `commandLineHandler` lifecycle (`init`, `handleCompletion`, `handleExecution`, `dispose`) with property TAB completion. |
+| [`modules/rpn_repl/`](modules/rpn_repl/index.js) | REPL (`repl set .../rpn_repl`) | Interactive Reverse Polish Notation calculator REPL (e.g. `3 4 + 2 *` → `14`) with arithmetic, math functions, stack operators, and TAB completion. |
 
 #### Using REPL modules
 
-Run `repl` in The Console to list discovered REPLs (named `<parentFolder>/<moduleFolder>`, e.g. `modules/bash_repl` or `scripts/bash_repl`), switch with `repl <name>`, and press **Ctrl+E** (or type `exit`) to return to the default command handler.
+Run `repl list` in The Console to list discovered REPLs (named `<parentFolder>/<moduleFolder>`, e.g. `modules/bash_repl` or `scripts/bash_repl`), switch with `repl set <name|index>`, and press **Ctrl+E** to return to the default command handler from any active REPL (or type `exit` in REPLs that provide it, such as the example REPLs above).
