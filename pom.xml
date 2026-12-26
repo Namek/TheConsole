@@ -24,6 +24,10 @@
 		<jpackage.input>${project.build.directory}/jpackage-input</jpackage.input>
 		<jpackage.destination>${project.build.directory}/dist</jpackage.destination>
 		<jpackage.icon>${project.basedir}/assets/packaging/TheConsole.png</jpackage.icon>
+		<jpackage.appVersion>${project.version}</jpackage.appVersion>
+		<jpackage.installer.type>DEB</jpackage.installer.type>
+		<jpackage.win.perUser>true</jpackage.win.perUser>
+		<jpackage.win.upgradeUuid>da6fead4-55e8-4ae6-b28e-94fca71974b1</jpackage.win.upgradeUuid>
 	</properties>
 
 	<build>
@@ -40,6 +44,130 @@
 				</includes>
 			</resource>
 		</resources>
+
+		<pluginManagement>
+			<plugins>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-clean-plugin</artifactId>
+					<version>3.4.0</version>
+					<executions>
+						<execution>
+							<id>clean-jpackage-input</id>
+							<phase>prepare-package</phase>
+							<goals>
+								<goal>clean</goal>
+							</goals>
+							<configuration>
+								<excludeDefaultDirectories>true</excludeDefaultDirectories>
+								<filesets>
+									<fileset>
+										<directory>${jpackage.input}</directory>
+									</fileset>
+								</filesets>
+							</configuration>
+						</execution>
+					</executions>
+				</plugin>
+
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-dependency-plugin</artifactId>
+					<version>3.8.1</version>
+					<executions>
+						<execution>
+							<id>copy-dependencies-for-jpackage</id>
+							<phase>prepare-package</phase>
+							<goals>
+								<goal>copy-dependencies</goal>
+							</goals>
+							<configuration>
+								<includeScope>runtime</includeScope>
+								<outputDirectory>${jpackage.input}</outputDirectory>
+							</configuration>
+						</execution>
+					</executions>
+				</plugin>
+
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-resources-plugin</artifactId>
+					<version>3.3.1</version>
+					<executions>
+						<execution>
+							<id>copy-main-jar-for-jpackage</id>
+							<phase>package</phase>
+							<goals>
+								<goal>copy-resources</goal>
+							</goals>
+							<configuration>
+								<outputDirectory>${jpackage.input}</outputDirectory>
+								<resources>
+									<resource>
+										<directory>${project.build.directory}</directory>
+										<includes>
+											<include>${project.build.finalName}.jar</include>
+										</includes>
+									</resource>
+								</resources>
+							</configuration>
+						</execution>
+					</executions>
+				</plugin>
+
+				<plugin>
+					<groupId>org.panteleyev</groupId>
+					<artifactId>jpackage-maven-plugin</artifactId>
+					<version>1.9.0</version>
+					<configuration>
+						<name>TheConsole</name>
+						<appVersion>${jpackage.appVersion}</appVersion>
+						<vendor>NamekDev</vendor>
+						<description>JavaScript-able shell</description>
+						<copyright>Copyright (c) NamekDev</copyright>
+						<input>${jpackage.input}</input>
+						<destination>${jpackage.destination}</destination>
+						<removeDestination>true</removeDestination>
+						<mainJar>${project.build.finalName}.jar</mainJar>
+						<mainClass>net.namekdev.theconsole.Main</mainClass>
+						<icon>${jpackage.icon}</icon>
+						<macPackageIdentifier>net.namekdev.theconsole</macPackageIdentifier>
+						<macPackageName>TheConsole</macPackageName>
+						<macAppCategory>public.app-category.developer-tools</macAppCategory>
+						<javaOptions>
+							<option>-Dpolyglot.engine.WarnInterpreterOnly=false</option>
+						</javaOptions>
+						<addModules>
+							<addModule>java.base</addModule>
+							<addModule>java.desktop</addModule>
+							<addModule>java.logging</addModule>
+							<addModule>java.management</addModule>
+							<addModule>java.naming</addModule>
+							<addModule>java.net.http</addModule>
+							<addModule>java.scripting</addModule>
+							<addModule>java.sql</addModule>
+							<addModule>java.xml</addModule>
+							<addModule>jdk.charsets</addModule>
+							<addModule>jdk.crypto.ec</addModule>
+							<addModule>jdk.jsobject</addModule>
+							<addModule>jdk.localedata</addModule>
+							<addModule>jdk.management</addModule>
+							<addModule>jdk.unsupported</addModule>
+							<addModule>jdk.unsupported.desktop</addModule>
+							<addModule>jdk.xml.dom</addModule>
+							<addModule>jdk.zipfs</addModule>
+						</addModules>
+						<jLinkOptions>
+							<jLinkOption>--strip-native-commands</jLinkOption>
+							<jLinkOption>--strip-debug</jLinkOption>
+							<jLinkOption>--no-header-files</jLinkOption>
+							<jLinkOption>--no-man-pages</jLinkOption>
+							<jLinkOption>--compress=zip-6</jLinkOption>
+						</jLinkOptions>
+					</configuration>
+				</plugin>
+			</plugins>
+		</pluginManagement>
 
 		<plugins>
 			<plugin>
@@ -126,7 +254,7 @@
 
 	<profiles>
 		<profile>
-			<id>icon-windows</id>
+			<id>packaging-windows</id>
 			<activation>
 				<os>
 					<family>windows</family>
@@ -134,11 +262,12 @@
 			</activation>
 			<properties>
 				<jpackage.icon>${project.basedir}/assets/packaging/TheConsole.ico</jpackage.icon>
+				<jpackage.installer.type>MSI</jpackage.installer.type>
 			</properties>
 		</profile>
 
 		<profile>
-			<id>icon-mac</id>
+			<id>packaging-mac</id>
 			<activation>
 				<os>
 					<family>mac</family>
@@ -146,6 +275,10 @@
 			</activation>
 			<properties>
 				<jpackage.icon>${project.basedir}/assets/packaging/TheConsole.icns</jpackage.icon>
+				<jpackage.installer.type>DMG</jpackage.installer.type>
+				<!-- JDK 21 jpackage on macOS requires CFBundleVersion major >= 1 (0.x.y is rejected).
+				     Remove this override once project.version reaches 1.0.0+, or pass -Djpackage.appVersion=... -->
+				<jpackage.appVersion>1.0.0</jpackage.appVersion>
 			</properties>
 		</profile>
 
@@ -155,53 +288,19 @@
 				<plugins>
 					<plugin>
 						<groupId>org.apache.maven.plugins</groupId>
-						<artifactId>maven-dependency-plugin</artifactId>
-						<version>3.8.1</version>
-						<executions>
-							<execution>
-								<id>copy-dependencies-for-jpackage</id>
-								<phase>prepare-package</phase>
-								<goals>
-									<goal>copy-dependencies</goal>
-								</goals>
-								<configuration>
-									<includeScope>runtime</includeScope>
-									<outputDirectory>${jpackage.input}</outputDirectory>
-								</configuration>
-							</execution>
-						</executions>
+						<artifactId>maven-clean-plugin</artifactId>
 					</plugin>
-
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-dependency-plugin</artifactId>
+					</plugin>
 					<plugin>
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-resources-plugin</artifactId>
-						<version>3.3.1</version>
-						<executions>
-							<execution>
-								<id>copy-main-jar-for-jpackage</id>
-								<phase>package</phase>
-								<goals>
-									<goal>copy-resources</goal>
-								</goals>
-								<configuration>
-									<outputDirectory>${jpackage.input}</outputDirectory>
-									<resources>
-										<resource>
-											<directory>${project.build.directory}</directory>
-											<includes>
-												<include>${project.build.finalName}.jar</include>
-											</includes>
-										</resource>
-									</resources>
-								</configuration>
-							</execution>
-						</executions>
 					</plugin>
-
 					<plugin>
 						<groupId>org.panteleyev</groupId>
 						<artifactId>jpackage-maven-plugin</artifactId>
-						<version>1.9.0</version>
 						<executions>
 							<execution>
 								<id>build-app-image</id>
@@ -209,49 +308,58 @@
 								<goals>
 									<goal>jpackage</goal>
 								</goals>
+								<configuration>
+									<type>APP_IMAGE</type>
+								</configuration>
 							</execution>
 						</executions>
-						<configuration>
-							<name>TheConsole</name>
-							<appVersion>${project.version}</appVersion>
-							<vendor>NamekDev</vendor>
-							<description>JavaScript-able shell</description>
-							<type>APP_IMAGE</type>
-							<input>${jpackage.input}</input>
-							<destination>${jpackage.destination}</destination>
-							<removeDestination>true</removeDestination>
-							<mainJar>${project.build.finalName}.jar</mainJar>
-							<mainClass>net.namekdev.theconsole.Main</mainClass>
-							<icon>${jpackage.icon}</icon>
-							<macPackageIdentifier>net.namekdev.theconsole</macPackageIdentifier>
-							<macPackageName>TheConsole</macPackageName>
-							<javaOptions>
-								<option>-Dpolyglot.engine.WarnInterpreterOnly=false</option>
-							</javaOptions>
-							<addModules>
-								<addModule>java.base</addModule>
-								<addModule>java.desktop</addModule>
-								<addModule>java.logging</addModule>
-								<addModule>java.management</addModule>
-								<addModule>java.naming</addModule>
-								<addModule>java.net.http</addModule>
-								<addModule>java.scripting</addModule>
-								<addModule>java.sql</addModule>
-								<addModule>java.xml</addModule>
-								<addModule>jdk.crypto.ec</addModule>
-								<addModule>jdk.jsobject</addModule>
-								<addModule>jdk.localedata</addModule>
-								<addModule>jdk.unsupported</addModule>
-								<addModule>jdk.unsupported.desktop</addModule>
-								<addModule>jdk.xml.dom</addModule>
-							</addModules>
-							<jLinkOptions>
-								<jLinkOption>--strip-debug</jLinkOption>
-								<jLinkOption>--no-header-files</jLinkOption>
-								<jLinkOption>--no-man-pages</jLinkOption>
-								<jLinkOption>--compress=zip-6</jLinkOption>
-							</jLinkOptions>
-						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+
+		<profile>
+			<id>native-installer</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-clean-plugin</artifactId>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-dependency-plugin</artifactId>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-resources-plugin</artifactId>
+					</plugin>
+					<plugin>
+						<groupId>org.panteleyev</groupId>
+						<artifactId>jpackage-maven-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>build-native-installer</id>
+								<phase>package</phase>
+								<goals>
+									<goal>jpackage</goal>
+								</goals>
+								<configuration>
+									<type>${jpackage.installer.type}</type>
+									<resourceDir>${project.basedir}/assets/packaging/resources</resourceDir>
+									<aboutUrl>${project.url}</aboutUrl>
+									<winUpgradeUuid>${jpackage.win.upgradeUuid}</winUpgradeUuid>
+									<winPerUserInstall>${jpackage.win.perUser}</winPerUserInstall>
+									<winDirChooser>true</winDirChooser>
+									<winMenu>true</winMenu>
+									<winMenuGroup>The Console</winMenuGroup>
+									<winShortcut>true</winShortcut>
+									<winShortcutPrompt>true</winShortcutPrompt>
+									<linuxMenuGroup>Development</linuxMenuGroup>
+									<linuxShortcut>true</linuxShortcut>
+								</configuration>
+							</execution>
+						</executions>
 					</plugin>
 				</plugins>
 			</build>

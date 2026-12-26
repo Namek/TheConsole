@@ -74,7 +74,19 @@ Requires **JDK 21** (Maven is bundled via Maven Wrapper).
   ./mvnw compile exec:exec          # macOS / Linux
   .\mvnw.cmd compile exec:exec      # Windows
   ```
-* **Build native app-image (`jpackage`):**
+* **Build native installer (`jpackage` — bundles private Java 21 runtime, no Java required on target machine):**
+  ```sh
+  ./mvnw clean package -Pnative-installer          # macOS / Linux
+  .\mvnw.cmd clean package -Pnative-installer      # Windows (requires WiX Toolset 3 on PATH)
+  ```
+  `jpackage` builds for the host OS/architecture only, so build each platform natively on that OS. Outputs land in `target/dist/`:
+  * **Windows (x64):** `target/dist/TheConsole-<version>.msi` — installs per-user by default (no admin prompt), with directory chooser, Start Menu entry, optional Desktop shortcut, and a **Launch TheConsole** checkbox on finish. Override with `-Djpackage.installer.type=EXE` for an `.exe` installer or `-Djpackage.win.perUser=false` for a machine-wide install.
+  * **macOS:** `target/dist/TheConsole-<version>.dmg` — drag-to-Applications disk image (override with `-Djpackage.installer.type=PKG` for `.pkg`). Note: JDK 21 `jpackage` requires macOS `CFBundleVersion` major `>= 1`, so `0.x.y` builds default to `1.0.0` on macOS (override with `-Djpackage.appVersion=<major.minor.patch>`).
+  * **Linux:** `target/dist/theconsole_<version>_<arch>.deb` (override with `-Djpackage.installer.type=RPM`).
+
+  *Unsigned builds:* On Windows, click **More info → Run anyway** if SmartScreen prompts. On macOS, after copying `TheConsole.app` to `/Applications`, clear the download quarantine attribute with `xattr -cr /Applications/TheConsole.app` if Gatekeeper blocks launch.
+
+* **Build unpacked native app-image (`jpackage`):**
   ```sh
   ./mvnw clean package -Pnative-package          # macOS / Linux
   .\mvnw.cmd clean package -Pnative-package      # Windows
