@@ -28,6 +28,7 @@ Each `.js` file becomes a command named after its filename.
 | [`scripts/maps.js`](scripts/maps.js) | `maps [query...]` | Opens Google Maps (directly or searching for a place) in the default browser. Works well with aliases, e.g. `alias map maps Warsaw`. |
 | [`scripts/md5file.js`](scripts/md5file.js) | `md5file [md5\|sha1\|sha256\|sha512] <filepath>` | Computes a file checksum (defaults to MD5) with file path TAB completion. |
 | [`scripts/random.js`](scripts/random.js) | `random [max]` / `random <min> <max>` | Generates random integers. |
+| [`scripts/tr.js`](scripts/tr.js) | `tr <text...>` / `tr [from]:<to> <text...>` | Translates text via free Google Translate (by default runs `auto→pl`, `auto→en`, `pl→en`, and `en→pl` in parallel, filters out unchanged/noisy results, highlights spelling/diacritic corrections like `samochod → samochód`, shows brief single-word alternatives, and supports `:to` / `from:to` overrides with TAB completion). |
 | [`scripts/wikipedia.js`](scripts/wikipedia.js) | `wikipedia [lang] <query...>` | Opens a Wikipedia search in the browser (`en` by default, or pass a language code like `pl`, `de`, `es`, `fr`; supports TAB completion for language codes). |
 | [`scripts/www.js`](scripts/www.js) | `www <url>` | Opens a URL in the default browser (defaults to `https://`). |
 | [`scripts/youtube.js`](scripts/youtube.js) | `youtube [query...]` | Opens YouTube or searches videos in the default browser. |
