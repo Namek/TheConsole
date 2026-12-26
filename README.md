@@ -1,6 +1,12 @@
-## The Console
+<p align="center">
+  <img src="assets/logo.svg" alt="The Console logo" width="128" height="128" />
+</p>
 
-JavaScript-able shell. Made on top of Kotlin, Java 21, OpenJFX 23, and GraalJS.
+<h1 align="center">The Console</h1>
+
+<p align="center">
+  JavaScript-able shell. Made on top of Kotlin, Java 21, OpenJFX 23, and GraalJS.
+</p>
 
 ![The Console](https://namek.github.io/TheConsole/screenshots/ss1.png)
 
@@ -32,7 +38,7 @@ JavaScript-able shell. Made on top of Kotlin, Java 21, OpenJFX 23, and GraalJS.
 
 1. Latest released build can be found on [releases page](https://github.com/Namek/TheConsole/releases/).
 
-2. To toggle visibility of The Console hit ``CTRL + ` ``. (On macOS, grant Accessibility permission under **System Settings → Privacy & Security → Accessibility** for the global hotkey.)
+2. To toggle visibility of The Console hit ``CTRL + ` `` or use the system tray icon (click on Windows/Linux to toggle; open the tray menu for **Show / Hide Console**, **Open Scripts Folder**, **Settings**, and **Exit**). (On macOS, grant Accessibility permission under **System Settings → Privacy & Security → Accessibility** for the global hotkey.)
 
 3. The Console by itself can't do much besides running JavaScript. Put `.js` files in your scripts folder:
    * **Windows:** `%APPDATA%\TheConsole\scripts`

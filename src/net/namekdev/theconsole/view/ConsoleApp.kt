@@ -6,11 +6,15 @@ import com.github.kwhat.jnativehook.NativeInputEvent
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
 import com.github.kwhat.jnativehook.keyboard.NativeKeyListener
 import java.awt.EventQueue
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
 import javafx.scene.Scene
 import net.namekdev.theconsole.events.Events
 import net.namekdev.theconsole.events.OpenSettingsEvent
+import net.namekdev.theconsole.events.ScriptsFolderClickEvent
 import net.namekdev.theconsole.state.AppStateManager
 import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.view.components.ConsoleView
@@ -18,21 +22,36 @@ import net.namekdev.theconsole.view.hotkey.GlobalHotkeyGate
 import net.namekdev.theconsole.view.settings.SettingsWindow
 import net.namekdev.theconsole.view.utils.WindowSettingsController
 
-class ConsoleApp(visible: Boolean) : NativeKeyListener {
+class ConsoleApp @JvmOverloads constructor(
+	visible: Boolean,
+	private val onExit: (() -> Unit)? = null,
+) : NativeKeyListener {
 	private val appStateManager: AppStateManager
 	private val hostWindow: UndecoratedUtilityWindow
 	private val consoleView: ConsoleView
 	private val windowController: ConsoleAppWindowController
 	private val windowSettings: WindowSettingsController
 	private val settingsWindow: SettingsWindow
+	private val trayIcon: ConsoleTrayIcon
 	private val eventSubscriptions: List<AutoCloseable>
 
 	private val hotkeyGate = GlobalHotkeyGate()
+	private val disposed = AtomicBoolean(false)
+	private val exiting = AtomicBoolean(false)
 	private var nativeHookRegistered = false
 
+	private val windowCloseListener = object : WindowAdapter() {
+		override fun windowClosing(e: WindowEvent) {
+			requestExit()
+		}
+	}
+
 	init {
+		AppIcons.applyTaskbarIcon()
+
 		consoleView = ConsoleView()
 		hostWindow = UndecoratedUtilityWindow(Scene(consoleView))
+		hostWindow.addWindowListener(windowCloseListener)
 		windowController = ConsoleAppWindowController(hostWindow, Runnable { consoleView.focusInput() })
 		appStateManager = AppStateManager(windowController)
 		windowSettings = appStateManager.windowSettings
@@ -46,9 +65,20 @@ class ConsoleApp(visible: Boolean) : NativeKeyListener {
 			onHotkeyCaptureChanged = { capturing -> hotkeyGate.setCaptureActive(capturing) },
 		)
 
+		trayIcon = ConsoleTrayIcon(
+			onToggleConsole = { windowController.toggleVisible() },
+			onOpenScriptsFolder = { Events.post(ScriptsFolderClickEvent(this)) },
+			onOpenSettings = { settingsWindow.show() },
+			onExit = { requestExit() },
+			initialHotkey = windowSettings.globalHotkey,
+			onInstallError = { message, _ -> appStateManager.generalLogs.error(message) },
+		)
+
 		eventSubscriptions = listOf(
 			windowSettings.addChangeListener {
-				hotkeyGate.updateHotkey(windowSettings.globalHotkey)
+				val updatedHotkey = windowSettings.globalHotkey
+				hotkeyGate.updateHotkey(updatedHotkey)
+				trayIcon.updateHotkey(updatedHotkey)
 			},
 			Events.subscribe<OpenSettingsEvent> {
 				settingsWindow.show()
@@ -61,6 +91,7 @@ class ConsoleApp(visible: Boolean) : NativeKeyListener {
 		windowController.isVisible = visible
 
 		registerGlobalHotkey()
+		trayIcon.install()
 	}
 
 	private fun registerGlobalHotkey() {
@@ -90,6 +121,8 @@ class ConsoleApp(visible: Boolean) : NativeKeyListener {
 	}
 
 	fun dispose() {
+		if (!disposed.compareAndSet(false, true)) return
+		trayIcon.dispose()
 		eventSubscriptions.forEach { subscription ->
 			try {
 				subscription.close()
@@ -100,7 +133,10 @@ class ConsoleApp(visible: Boolean) : NativeKeyListener {
 		consoleView.dispose()
 		appStateManager.dispose()
 		windowController.dispose()
-		EventQueue.invokeLater { hostWindow.dispose() }
+		EventQueue.invokeLater {
+			hostWindow.removeWindowListener(windowCloseListener)
+			hostWindow.dispose()
+		}
 		if (nativeHookRegistered) {
 			nativeHookRegistered = false
 			try {
@@ -111,6 +147,22 @@ class ConsoleApp(visible: Boolean) : NativeKeyListener {
 			} catch (_: NativeHookException) {
 			}
 		}
+	}
+
+	private fun requestExit() {
+		if (!exiting.compareAndSet(false, true)) return
+		Thread({
+			try {
+				dispose()
+			} finally {
+				val customExit = onExit
+				if (customExit != null) {
+					customExit.invoke()
+				} else {
+					System.exit(0)
+				}
+			}
+		}, "TheConsole-Exit").start()
 	}
 
 	fun show() {

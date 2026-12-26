@@ -28,10 +28,12 @@ class UndecoratedUtilityWindow(scene: Scene) : JFrame() {
 			setBounds(0, 0, 800, 360)
 		}
 
+		title = "The Console"
+		AppIcons.swingWindowIcons().takeIf { it.isNotEmpty() }?.let { iconImages = it }
 		type = Type.UTILITY
 		isUndecorated = true
 		isAlwaysOnTop = true
-		defaultCloseOperation = EXIT_ON_CLOSE
+		defaultCloseOperation = DO_NOTHING_ON_CLOSE
 	}
 
 	fun refreshEmbeddedFxForDpiChange() {

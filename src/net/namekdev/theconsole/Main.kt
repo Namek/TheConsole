@@ -1,6 +1,7 @@
 package net.namekdev.theconsole
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import javafx.application.Platform
 import javafx.embed.swing.JFXPanel
 import javax.swing.SwingUtilities
@@ -14,6 +15,7 @@ object Main {
 	@Volatile
 	private var app: ConsoleApp? = null
 	private var instanceLock: SingleInstanceLock? = null
+	private val exiting = AtomicBoolean(false)
 
 	@JvmStatic
 	fun main(args: Array<String>) {
@@ -44,8 +46,18 @@ object Main {
 
 			Platform.runLater {
 				val visible = args.any { it == "-showOnStart" }
-				app = ConsoleApp(visible)
+				app = ConsoleApp(visible) { shutdownAndExit() }
 			}
+		}
+	}
+
+	private fun shutdownAndExit() {
+		if (!exiting.compareAndSet(false, true)) return
+		try {
+			instanceLock?.close()
+		} finally {
+			Platform.exit()
+			System.exit(0)
 		}
 	}
 }

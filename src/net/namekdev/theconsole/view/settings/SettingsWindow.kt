@@ -26,6 +26,7 @@ import javafx.stage.StageStyle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import net.namekdev.theconsole.utils.PathUtils
+import net.namekdev.theconsole.view.AppIcons
 import net.namekdev.theconsole.view.ConsoleAppWindowController
 import net.namekdev.theconsole.view.api.IWindowController
 import net.namekdev.theconsole.view.hotkey.GlobalHotkey
@@ -203,6 +204,7 @@ class SettingsWindow(
 	private fun buildStage(): Stage {
 		val newStage = Stage(StageStyle.UNDECORATED).apply {
 			title = WINDOW_TITLE
+			AppIcons.fxWindowIcons().takeIf { it.isNotEmpty() }?.let { icons.setAll(it) }
 			isAlwaysOnTop = true
 			isResizable = false
 		}

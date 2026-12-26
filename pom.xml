@@ -23,6 +23,7 @@
 		<hamcrest.version>2.2</hamcrest.version>
 		<jpackage.input>${project.build.directory}/jpackage-input</jpackage.input>
 		<jpackage.destination>${project.build.directory}/dist</jpackage.destination>
+		<jpackage.icon>${project.basedir}/assets/packaging/TheConsole.png</jpackage.icon>
 	</properties>
 
 	<build>
@@ -35,6 +36,7 @@
 					<include>**/*.fxml</include>
 					<include>**/*.css</include>
 					<include>**/*.js</include>
+					<include>**/*.png</include>
 				</includes>
 			</resource>
 		</resources>
@@ -124,6 +126,30 @@
 
 	<profiles>
 		<profile>
+			<id>icon-windows</id>
+			<activation>
+				<os>
+					<family>windows</family>
+				</os>
+			</activation>
+			<properties>
+				<jpackage.icon>${project.basedir}/assets/packaging/TheConsole.ico</jpackage.icon>
+			</properties>
+		</profile>
+
+		<profile>
+			<id>icon-mac</id>
+			<activation>
+				<os>
+					<family>mac</family>
+				</os>
+			</activation>
+			<properties>
+				<jpackage.icon>${project.basedir}/assets/packaging/TheConsole.icns</jpackage.icon>
+			</properties>
+		</profile>
+
+		<profile>
 			<id>native-package</id>
 			<build>
 				<plugins>
@@ -196,6 +222,7 @@
 							<removeDestination>true</removeDestination>
 							<mainJar>${project.build.finalName}.jar</mainJar>
 							<mainClass>net.namekdev.theconsole.Main</mainClass>
+							<icon>${jpackage.icon}</icon>
 							<macPackageIdentifier>net.namekdev.theconsole</macPackageIdentifier>
 							<macPackageName>TheConsole</macPackageName>
 							<javaOptions>
