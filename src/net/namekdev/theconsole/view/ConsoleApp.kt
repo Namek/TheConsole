@@ -5,30 +5,59 @@ import com.github.kwhat.jnativehook.NativeHookException
 import com.github.kwhat.jnativehook.NativeInputEvent
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
 import com.github.kwhat.jnativehook.keyboard.NativeKeyListener
+import java.awt.EventQueue
 import java.util.logging.Level
 import java.util.logging.Logger
 import javafx.scene.Scene
+import net.namekdev.theconsole.events.Events
+import net.namekdev.theconsole.events.OpenSettingsEvent
 import net.namekdev.theconsole.state.AppStateManager
 import net.namekdev.theconsole.utils.PathUtils
 import net.namekdev.theconsole.view.components.ConsoleView
+import net.namekdev.theconsole.view.hotkey.GlobalHotkeyGate
+import net.namekdev.theconsole.view.settings.SettingsWindow
+import net.namekdev.theconsole.view.utils.WindowSettingsController
 
 class ConsoleApp(visible: Boolean) : NativeKeyListener {
 	private val appStateManager: AppStateManager
 	private val hostWindow: UndecoratedUtilityWindow
 	private val consoleView: ConsoleView
 	private val windowController: ConsoleAppWindowController
+	private val windowSettings: WindowSettingsController
+	private val settingsWindow: SettingsWindow
+	private val eventSubscriptions: List<AutoCloseable>
+
+	private val hotkeyGate = GlobalHotkeyGate()
 	private var nativeHookRegistered = false
 
 	init {
 		consoleView = ConsoleView()
 		hostWindow = UndecoratedUtilityWindow(Scene(consoleView))
-		windowController = ConsoleAppWindowController(hostWindow) { consoleView.focusInput() }
+		windowController = ConsoleAppWindowController(hostWindow, Runnable { consoleView.focusInput() })
 		appStateManager = AppStateManager(windowController)
-		consoleView.init(appStateManager, appStateManager.viewSettings)
+		windowSettings = appStateManager.windowSettings
+		hotkeyGate.updateHotkey(windowSettings.globalHotkey)
+		windowController.attachSettings(windowSettings)
+
+		settingsWindow = SettingsWindow(
+			windowSettings = windowSettings,
+			windowController = windowController,
+			onShowingChanged = { showing -> windowController.setFocusStealSuppressed(showing) },
+			onHotkeyCaptureChanged = { capturing -> hotkeyGate.setCaptureActive(capturing) },
+		)
+
+		eventSubscriptions = listOf(
+			windowSettings.addChangeListener {
+				hotkeyGate.updateHotkey(windowSettings.globalHotkey)
+			},
+			Events.subscribe<OpenSettingsEvent> {
+				settingsWindow.show()
+			},
+		)
+
+		consoleView.init(appStateManager, appStateManager.viewSettings, windowController)
 		consoleView.createTab()
 
-		// TODO to be removed in the future when default settings will be available
-		windowController.opacity = 0.85f
 		windowController.isVisible = visible
 
 		registerGlobalHotkey()
@@ -55,13 +84,23 @@ class ConsoleApp(visible: Boolean) : NativeKeyListener {
 		} else {
 			""
 		}
-		appStateManager.generalLogs.error("Global hotkey (Ctrl+`) unavailable: ${exc.message}$hint")
+		appStateManager.generalLogs.error(
+			"Global hotkey (${hotkeyGate.currentHotkey.displayString()}) unavailable: ${exc.message}$hint"
+		)
 	}
 
 	fun dispose() {
+		eventSubscriptions.forEach { subscription ->
+			try {
+				subscription.close()
+			} catch (_: Exception) {
+			}
+		}
+		settingsWindow.dispose()
 		consoleView.dispose()
 		appStateManager.dispose()
 		windowController.dispose()
+		EventQueue.invokeLater { hostWindow.dispose() }
 		if (nativeHookRegistered) {
 			nativeHookRegistered = false
 			try {
@@ -79,30 +118,27 @@ class ConsoleApp(visible: Boolean) : NativeKeyListener {
 	}
 
 	override fun nativeKeyPressed(evt: NativeKeyEvent) {
-		if (isConsoleToggleEvent(evt)) {
-			val show = !windowController.isVisible
-			windowController.isVisible = show
-			consumeEvent(evt)
+		when (hotkeyGate.onNativeKeyPressed(evt)) {
+			GlobalHotkeyGate.PressDecision.TOGGLE_AND_CONSUME -> {
+				windowController.toggleVisible()
+				consumeEvent(evt)
+			}
+
+			GlobalHotkeyGate.PressDecision.CONSUME_ONLY -> {
+				consumeEvent(evt)
+			}
+
+			GlobalHotkeyGate.PressDecision.IGNORE -> {}
 		}
 	}
 
 	override fun nativeKeyReleased(evt: NativeKeyEvent) {
-		if (isConsoleToggleEvent(evt)) {
+		if (hotkeyGate.onNativeKeyReleased(evt)) {
 			consumeEvent(evt)
 		}
 	}
 
 	override fun nativeKeyTyped(evt: NativeKeyEvent) {
-	}
-
-	private fun isConsoleToggleEvent(evt: NativeKeyEvent): Boolean {
-		if (evt.keyCode != NativeKeyEvent.VC_BACKQUOTE) {
-			return false
-		}
-		val mods = evt.modifiers
-		val ctrlDown = (mods and NativeKeyEvent.CTRL_MASK) != 0
-		val forbiddenMods = NativeKeyEvent.ALT_MASK or NativeKeyEvent.META_MASK or NativeKeyEvent.SHIFT_MASK
-		return ctrlDown && (mods and forbiddenMods) == 0
 	}
 
 	private fun consumeEvent(evt: NativeKeyEvent) {

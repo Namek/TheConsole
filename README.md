@@ -1,6 +1,6 @@
 ## The Console
 
-JavaScript-able shell. Made on top of Kotlin, Java 21, OpenJFX 21, and GraalJS.
+JavaScript-able shell. Made on top of Kotlin, Java 21, OpenJFX 23, and GraalJS.
 
 ![The Console](https://namek.github.io/TheConsole/screenshots/ss1.png)
 
@@ -43,7 +43,10 @@ JavaScript-able shell. Made on top of Kotlin, Java 21, OpenJFX 21, and GraalJS.
 
 ### Keyboard shortcuts
 
-* ``CTRL + ` `` — toggle console visibility
+* ``CTRL + ` `` — toggle console visibility (default global hotkey, configurable in Settings)
+* `CTRL + ,` — open Settings window
+* `CTRL + ALT + LEFT` / `RIGHT` — move console to previous / next screen
+* `CTRL + ALT + SHIFT + 1..9` — move console to a specific numbered screen
 * `TAB` — list / auto-complete commands and arguments
 * `UP` / `DOWN` — navigate command history
 * `CTRL + T` / `CTRL + W` — open / close tab

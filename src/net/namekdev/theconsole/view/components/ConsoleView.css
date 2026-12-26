@@ -45,3 +45,21 @@
 .tab-pane .tab:selected .focus-indicator {
     -fx-border-width: 0;
 }
+
+.resize-handle {
+    -fx-background-color: #16181e;
+    -fx-cursor: v-resize;
+}
+
+.resize-handle:hover {
+    -fx-background-color: #202430;
+}
+
+.resize-handle-grip {
+    -fx-background-color: #4a5060;
+    -fx-background-radius: 2;
+}
+
+.resize-handle:hover .resize-handle-grip {
+    -fx-background-color: #7986cb;
+}

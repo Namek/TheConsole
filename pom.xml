@@ -13,7 +13,7 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<java.version>21</java.version>
 		<kotlin.version>2.5.0</kotlin.version>
-		<javafx.version>21.0.10</javafx.version>
+		<javafx.version>23.0.2</javafx.version>
 		<graaljs.version>24.2.2</graaljs.version>
 		<jnativehook.version>2.2.2</jnativehook.version>
 		<minimal-json.version>0.9.5</minimal-json.version>
@@ -231,7 +231,7 @@
 			<version>${kotlin.version}</version>
 		</dependency>
 
-		<!-- OpenJFX 21 (auto-selects win / mac / mac-aarch64 / linux classifiers) -->
+		<!-- OpenJFX 23 (runs on Java 21; fixes JFXPanel mixed-DPI scaling JDK-8222209) -->
 		<dependency>
 			<groupId>org.openjfx</groupId>
 			<artifactId>javafx-controls</artifactId>

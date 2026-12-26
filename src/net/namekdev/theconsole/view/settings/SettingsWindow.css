@@ -1,0 +1,227 @@
+.settings-root {
+	-fx-background-color: #14161b;
+	-fx-border-color: #323949;
+	-fx-border-width: 1;
+	-fx-font-family: "Segoe UI", "SF Pro Text", "Inter", system-ui, sans-serif;
+	-fx-font-size: 13px;
+}
+
+.settings-header {
+	-fx-background-color: #1b1f27;
+	-fx-border-color: transparent transparent #2a303c transparent;
+	-fx-border-width: 0 0 1 0;
+	-fx-padding: 11 14 11 18;
+}
+
+.settings-title {
+	-fx-text-fill: #f3f5f8;
+	-fx-font-size: 15.5px;
+	-fx-font-weight: bold;
+}
+
+.settings-subtitle {
+	-fx-text-fill: #8d96a6;
+	-fx-font-size: 11.5px;
+}
+
+.window-close-btn {
+	-fx-background-color: transparent;
+	-fx-text-fill: #9aa3b5;
+	-fx-font-size: 15px;
+	-fx-font-weight: bold;
+	-fx-background-radius: 5;
+	-fx-min-width: 28;
+	-fx-min-height: 28;
+	-fx-pref-width: 28;
+	-fx-pref-height: 28;
+	-fx-padding: 0;
+	-fx-cursor: hand;
+}
+
+.window-close-btn:hover {
+	-fx-background-color: #c62828;
+	-fx-text-fill: #ffffff;
+}
+
+.settings-card {
+	-fx-background-color: #1b1f27;
+	-fx-background-radius: 8;
+	-fx-border-color: #2a303c;
+	-fx-border-radius: 8;
+	-fx-border-width: 1;
+	-fx-padding: 11 14 11 14;
+}
+
+.section-title {
+	-fx-text-fill: #c5cae9;
+	-fx-font-size: 11.5px;
+	-fx-font-weight: bold;
+}
+
+.option-title {
+	-fx-text-fill: #eef1f6;
+	-fx-font-size: 12.5px;
+	-fx-font-weight: bold;
+}
+
+.option-desc {
+	-fx-text-fill: #949dad;
+	-fx-font-size: 11.5px;
+}
+
+.option-warning {
+	-fx-text-fill: #f0b45a;
+	-fx-font-size: 11.5px;
+}
+
+.radio-row {
+	-fx-cursor: hand;
+	-fx-padding: 1 0 1 0;
+}
+
+.settings-radio {
+	-fx-padding: 0;
+	-fx-content-display: graphic-only;
+	-fx-graphic-text-gap: 0;
+}
+
+.settings-radio .radio {
+	-fx-background-color: #14161b;
+	-fx-background-insets: 0;
+	-fx-background-radius: 8;
+	-fx-border-color: #5c6bc0;
+	-fx-border-radius: 8;
+	-fx-border-width: 1.5;
+	-fx-padding: 0;
+	-fx-min-width: 15;
+	-fx-min-height: 15;
+	-fx-pref-width: 15;
+	-fx-pref-height: 15;
+	-fx-max-width: 15;
+	-fx-max-height: 15;
+}
+
+.settings-radio:hover .radio {
+	-fx-border-color: #9fa8da;
+}
+
+.settings-radio:selected .radio {
+	-fx-border-color: #7986cb;
+}
+
+.settings-radio .dot {
+	-fx-background-color: transparent;
+	-fx-background-insets: 0;
+	-fx-background-radius: 4;
+	-fx-padding: 0;
+	-fx-min-width: 7;
+	-fx-min-height: 7;
+	-fx-pref-width: 7;
+	-fx-pref-height: 7;
+	-fx-max-width: 7;
+	-fx-max-height: 7;
+}
+
+.settings-radio:selected .dot {
+	-fx-background-color: #7986cb;
+}
+
+.sub-option-box {
+	-fx-background-color: #151820;
+	-fx-background-radius: 6;
+	-fx-border-color: #262c38;
+	-fx-border-radius: 6;
+	-fx-border-width: 1;
+	-fx-padding: 8 11 8 11;
+}
+
+.settings-combo {
+	-fx-background-color: #14161b;
+	-fx-border-color: #363e4f;
+	-fx-border-radius: 5;
+	-fx-background-radius: 5;
+}
+
+.settings-combo .list-cell {
+	-fx-text-fill: #eef1f6;
+	-fx-background-color: #14161b;
+	-fx-padding: 4 8 4 8;
+}
+
+.settings-combo .list-view {
+	-fx-background-color: #1b1f27;
+	-fx-border-color: #363e4f;
+}
+
+.settings-combo .list-view .list-cell:hover,
+.settings-combo .list-view .list-cell:selected {
+	-fx-background-color: #2f3a66;
+	-fx-text-fill: white;
+}
+
+.settings-combo .arrow {
+	-fx-background-color: #b0b8c8;
+}
+
+.hotkey-badge {
+	-fx-background-color: #101217;
+	-fx-border-color: #3f51b5;
+	-fx-border-radius: 5;
+	-fx-background-radius: 5;
+	-fx-text-fill: #ffffff;
+	-fx-font-family: "Consolas", "SF Mono", monospace;
+	-fx-font-size: 12.5px;
+	-fx-font-weight: bold;
+	-fx-padding: 5 12 5 12;
+}
+
+.hotkey-badge-recording {
+	-fx-background-color: #232a46;
+	-fx-border-color: #9fa8da;
+	-fx-text-fill: #c5cae9;
+}
+
+.value-pill {
+	-fx-text-fill: #c5cae9;
+	-fx-font-family: "Consolas", "SF Mono", monospace;
+	-fx-font-size: 12px;
+	-fx-font-weight: bold;
+}
+
+.settings-slider .track {
+	-fx-background-color: #2b313e;
+	-fx-background-radius: 3;
+	-fx-pref-height: 5;
+}
+
+.settings-slider .thumb {
+	-fx-background-color: #5c6bc0;
+	-fx-background-radius: 8;
+	-fx-pref-width: 14;
+	-fx-pref-height: 14;
+}
+
+.settings-slider .thumb:hover {
+	-fx-background-color: #7986cb;
+}
+
+.btn-secondary {
+	-fx-background-color: #252b37;
+	-fx-text-fill: #dde2ec;
+	-fx-border-color: #363e4f;
+	-fx-border-radius: 5;
+	-fx-background-radius: 5;
+	-fx-padding: 4 11 4 11;
+	-fx-cursor: hand;
+}
+
+.btn-secondary:hover {
+	-fx-background-color: #303848;
+}
+
+.settings-footer {
+	-fx-background-color: #1b1f27;
+	-fx-border-color: #2a303c transparent transparent transparent;
+	-fx-border-width: 1 0 0 0;
+	-fx-padding: 10 18 10 18;
+}

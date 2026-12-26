@@ -153,6 +153,11 @@ open class Database : IDatabase {
 				}
 			}
 
+		override fun <T> withRootLocked(action: (JsonObject) -> T): T =
+			synchronized(database.dbLock) {
+				action(rootObj)
+			}
+
 		override fun has(key: String): Boolean =
 			synchronized(database.dbLock) {
 				val value = rootObj.get(key)

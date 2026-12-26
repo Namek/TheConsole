@@ -8,6 +8,9 @@ import javafx.application.Platform
 import net.namekdev.theconsole.commands.CommandLineService
 import net.namekdev.theconsole.commands.CommandManager
 import net.namekdev.theconsole.commands.internal.ReplCommand
+import net.namekdev.theconsole.commands.internal.ScreenCommand
+import net.namekdev.theconsole.commands.internal.SettingsCommand
+import net.namekdev.theconsole.view.utils.WindowSettingsController
 import net.namekdev.theconsole.events.Events
 import net.namekdev.theconsole.events.ResetCommandLineHandlerEvent
 import net.namekdev.theconsole.events.ScriptsFolderClickEvent
@@ -37,6 +40,7 @@ class AppStateManager @JvmOverloads constructor(
 	private val replManager: ReplManager
 	private val moduleManager: ModuleManager
 	private val eventSubscriptions: List<AutoCloseable>
+	val windowSettings: WindowSettingsController
 
 	private val contextLock = Any()
 	@Volatile
@@ -60,7 +64,11 @@ class AppStateManager @JvmOverloads constructor(
 		jsFilesManager = JsFilesManager(database, this, commandManager, moduleManager, scriptsDir)
 		jsFilesManager.init()
 
+		windowSettings = WindowSettingsController(database.viewSection)
+
 		commandManager.put("repl", ReplCommand(replManager))
+		commandManager.put("screen", ScreenCommand(windowController, windowSettings))
+		commandManager.put("settings", SettingsCommand())
 
 		eventSubscriptions = listOf(
 			Events.subscribe<ScriptsFolderClickEvent> { evt -> onOpenScriptFolder(evt) },

@@ -14,6 +14,8 @@ interface IDatabase {
 	interface ISectionAccessor {
 		var root: JsonObject
 
+		fun <T> withRootLocked(action: (JsonObject) -> T): T = action(root)
+
 		fun has(key: String): Boolean
 		fun get(key: String): String?
 		fun get(key: String, emptyStringIfDoesntExist: Boolean): String?
