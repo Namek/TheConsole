@@ -137,6 +137,18 @@ class ConsoleTrayIconTest {
 
 		assertTrue(tray.install())
 		assertEquals(false, adapter.lastToggleOnLeftClick)
+
+		tray.updateHotkey(
+			GlobalHotkey(
+				ctrl = false,
+				alt = true,
+				shift = false,
+				meta = false,
+				keyCode = NativeKeyEvent.VC_SPACE,
+			)
+		)
+		assertEquals("The Console (Option+Space)", adapter.handle!!.tooltip)
+		assertEquals("Show / Hide Console (Option+Space)", adapter.handle!!.toggleLabel)
 	}
 
 	@Test

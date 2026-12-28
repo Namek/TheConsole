@@ -133,7 +133,7 @@
 						<icon>${jpackage.icon}</icon>
 						<macPackageIdentifier>net.namekdev.theconsole</macPackageIdentifier>
 						<macPackageName>TheConsole</macPackageName>
-						<macAppCategory>public.app-category.developer-tools</macAppCategory>
+						<macAppCategory>developer-tools</macAppCategory>
 						<javaOptions>
 							<option>-Dpolyglot.engine.WarnInterpreterOnly=false</option>
 						</javaOptions>

@@ -72,8 +72,8 @@ class ConsoleTrayIcon internal constructor(
 		val hotkey = currentHotkey
 		val handle = trayAdapter.install(
 			image = image,
-			tooltip = formatTooltip(hotkey),
-			toggleLabel = formatToggleMenuLabel(hotkey),
+			tooltip = formatTooltip(hotkey, isMac),
+			toggleLabel = formatToggleMenuLabel(hotkey, isMac),
 			toggleOnLeftClick = !isMac,
 			onToggleConsole = onToggleConsole,
 			onOpenScriptsFolder = onOpenScriptsFolder,
@@ -95,8 +95,8 @@ class ConsoleTrayIcon internal constructor(
 		currentHotkey = hotkey
 		if (disposed.get()) return
 		handleRef.get()?.let { handle ->
-			handle.updateTooltip(formatTooltip(hotkey))
-			handle.updateToggleLabel(formatToggleMenuLabel(hotkey))
+			handle.updateTooltip(formatTooltip(hotkey, isMac))
+			handle.updateToggleLabel(formatToggleMenuLabel(hotkey, isMac))
 		}
 	}
 
@@ -305,11 +305,11 @@ class ConsoleTrayIcon internal constructor(
 	companion object {
 		internal const val REMOVE_TIMEOUT_MS = 500L
 
-		fun formatTooltip(hotkey: GlobalHotkey): String =
-			"The Console (${hotkey.displayString()})"
+		fun formatTooltip(hotkey: GlobalHotkey, isMac: Boolean = PathUtils.IS_MAC): String =
+			"The Console (${hotkey.displayString(isMac)})"
 
-		fun formatToggleMenuLabel(hotkey: GlobalHotkey): String =
-			"Show / Hide Console (${hotkey.displayString()})"
+		fun formatToggleMenuLabel(hotkey: GlobalHotkey, isMac: Boolean = PathUtils.IS_MAC): String =
+			"Show / Hide Console (${hotkey.displayString(isMac)})"
 
 		internal fun removeOnEdtBounded(
 			onEdt: Boolean,
