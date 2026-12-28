@@ -1,5 +1,6 @@
 package net.namekdev.theconsole.state
 
+import net.namekdev.theconsole.commands.CommandLineService
 import net.namekdev.theconsole.commands.api.ICommandLineService
 import net.namekdev.theconsole.scripts.ConsoleProxy
 import net.namekdev.theconsole.scripts.execution.JavaScriptEnvironment
@@ -77,6 +78,9 @@ class ConsoleContext(
 	override fun runUnscopedJs(code: String): Any? = jsEnv.eval(code)
 
 	fun dispose() {
+		if (::commandLineService.isInitialized) {
+			(commandLineService as? CommandLineService)?.dispose()
+		}
 		jsUtils.dispose()
 		jsEnv.close()
 	}

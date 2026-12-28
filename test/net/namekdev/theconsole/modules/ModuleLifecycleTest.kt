@@ -8,6 +8,12 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_DELETE
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.WatchEvent
 import java.util.LinkedList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import javafx.scene.input.KeyCode
+import javafx.scene.input.KeyEvent
 import net.namekdev.theconsole.commands.CommandLineHandler
 import net.namekdev.theconsole.commands.CommandLineService
 import net.namekdev.theconsole.commands.CommandManager
@@ -912,6 +918,145 @@ class ModuleLifecycleTest {
 			val cmd = h.cmdManager.get("cacheCmd")
 			assertNotNull("Fixing helper.js and hot-reloading must evict stale require.cache and load module", cmd)
 			assertEquals("fixed-v2", cmd!!.run(h.ctx, emptyArray()))
+		}
+	}
+
+	@Test
+	fun concurrentModuleAndReplHotReloadAvoidsTransientUnboundModuleBasicHandlerFallbackAndExitedReplReattach() {
+		withHarness { h ->
+			val modDir = Files.createDirectories(h.scriptsDir.resolve("atomicreload"))
+			val indexJs = modDir.resolve("index.js")
+			Files.writeString(
+				indexJs,
+				"""
+				module.exports = {
+					onload: function() {
+						if (typeof __onReloadHook !== 'undefined' && __onReloadHook) __onReloadHook.run();
+					},
+					commands: {
+						pingMod: () => "v1"
+					},
+					commandLineHandler: {
+						handleExecution: function(inp, utils, context) {
+							context.output.addTextEntry("repl-v1:" + inp);
+						},
+						dispose: function() {
+							if (typeof __onReplDispose !== 'undefined' && __onReplDispose) __onReplDispose.run();
+						}
+					}
+				};
+				""".trimIndent(),
+				StandardCharsets.UTF_8,
+			)
+
+			h.moduleManager.receiveModulePath(modDir)
+			val replName = "scripts/atomicreload"
+			h.replManager.setRepl(h.ctx, replName)
+			assertEquals(replName, h.replManager.getCurrentRepl(h.ctx).name)
+
+			// 1) Reload while TabExec executes commands AND another thread probes globalThis["atomicreload"] + handler:
+			//    - globalThis["atomicreload"] must NEVER be observed as undefined/null between unload & load
+			//    - handler must NEVER transiently fall back to CommandLineHandler
+			//    - queued command submitted during reload must run in the REPL (NOT evaluated as unscoped JS!)
+			val unloadHookEntered = CountDownLatch(1)
+			val releaseReload = CountDownLatch(1)
+			val disposeCalls = AtomicInteger(0)
+
+			h.ctx.jsEnv.bindObject("__onReplDispose", Runnable { disposeCalls.incrementAndGet() })
+			h.ctx.jsEnv.bindObject(
+				"__onReloadHook",
+				Runnable {
+					unloadHookEntered.countDown()
+					releaseReload.await(10, TimeUnit.SECONDS)
+				},
+			)
+
+			Files.writeString(
+				indexJs,
+				"""
+				module.exports = {
+					onload: function() {
+						if (typeof __onReloadHook !== 'undefined' && __onReloadHook) __onReloadHook.run();
+					},
+					commands: {
+						pingMod: () => "v2"
+					},
+					commandLineHandler: {
+						handleExecution: function(inp, utils, context) {
+							context.output.addTextEntry("repl-v2:" + inp);
+						},
+						dispose: function() {
+							if (typeof __onReplDispose !== 'undefined' && __onReplDispose) __onReplDispose.run();
+						}
+					}
+				};
+				""".trimIndent(),
+				StandardCharsets.UTF_8,
+			)
+
+			val reloadThread1 = Thread({ h.moduleManager.receiveModulePath(modDir) }, "Test-Reload-1")
+			reloadThread1.start()
+			assertTrue("Reload should enter onload while holding contextLock", unloadHookEntered.await(5, TimeUnit.SECONDS))
+
+			// While reload holds contextLock mid-reload, handler must STILL be the module REPL (not CommandLineHandler!)
+			assertEquals(
+				"Handler must not transiently switch to CommandLineHandler during REPL hot-reload",
+				replName,
+				h.replManager.getCurrentRepl(h.ctx).name,
+			)
+
+			// Queue a command via ENTER that would fail with SyntaxError if misrouted to CommandLineHandler!
+			h.output.reset()
+			h.input.setLine("not valid js ???")
+			h.cls.handle(KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false))
+
+			// Concurrently probe globalThis["atomicreload"] from another thread — waits on contextLock and never sees null
+			val sawNullModule = AtomicBoolean(false)
+			val probeThread = Thread({
+				if (h.ctx.jsEnv.getObject("atomicreload") == null) {
+					sawNullModule.set(true)
+				}
+			}, "Test-ModuleProbe")
+			probeThread.start()
+
+			releaseReload.countDown()
+			reloadThread1.join(5_000)
+			probeThread.join(5_000)
+
+			waitUntil(5_000) { h.output.texts.contains("repl-v2:not valid js ???") }
+			assertFalse("globalThis['atomicreload'] must never be observed unbound during hot-reload", sawNullModule.get())
+			assertTrue("Queued command must not be misrouted to basic CommandLineHandler, errors: ${h.output.errors}", h.output.errors.isEmpty())
+			assertEquals("Old REPL dispose() must be invoked exactly once (no double-dispose)", 1, disposeCalls.get())
+			assertEquals(replName, h.replManager.getCurrentRepl(h.ctx).name)
+
+			// 2) If the user exits the REPL (resetRepl) concurrently during hot-reload, reload must NOT re-attach it!
+			val reload2Entered = CountDownLatch(1)
+			val releaseReload2 = CountDownLatch(1)
+			disposeCalls.set(0)
+			h.ctx.jsEnv.bindObject(
+				"__onReloadHook",
+				Runnable {
+					reload2Entered.countDown()
+					releaseReload2.await(10, TimeUnit.SECONDS)
+				},
+			)
+
+			val reloadThread2 = Thread({ h.moduleManager.receiveModulePath(modDir) }, "Test-Reload-2")
+			reloadThread2.start()
+			assertTrue(reload2Entered.await(5, TimeUnit.SECONDS))
+
+			// User exits REPL while reloadThread2 is mid-reload
+			h.replManager.resetRepl(h.ctx)
+			assertTrue(h.replManager.getCurrentRepl(h.ctx) is CommandLineHandler)
+
+			releaseReload2.countDown()
+			reloadThread2.join(5_000)
+
+			assertTrue(
+				"Reload must not re-attach a REPL that the user already exited during reload",
+				h.replManager.getCurrentRepl(h.ctx) is CommandLineHandler,
+			)
+			assertEquals("Racing resetRepl + reload must not double-dispose old ModuleRepl", 1, disposeCalls.get())
 		}
 	}
 

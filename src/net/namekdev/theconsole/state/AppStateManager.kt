@@ -3,7 +3,10 @@ package net.namekdev.theconsole.state
 import java.awt.Desktop
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javafx.application.Platform
 import net.namekdev.theconsole.commands.CommandLineService
 import net.namekdev.theconsole.commands.CommandManager
@@ -46,6 +49,7 @@ class AppStateManager @JvmOverloads constructor(
 	@Volatile
 	private var currentTabContext: IConsoleContext? = null
 	private val contextInfos = CopyOnWriteArrayList<ContextInfo>()
+	private val activeTeardowns = ConcurrentHashMap.newKeySet<TeardownHandle>()
 	override val generalLogs = AppLogs()
 
 	private val contextListeners = CopyOnWriteArrayList<ConsoleContextListener>()
@@ -84,14 +88,93 @@ class AppStateManager @JvmOverloads constructor(
 			}
 		}
 
+		// Phase 1: Drain all active contexts (unsubscribing general logs), cancel/interrupt all tab workers,
+		// and stop the file watcher before entering any teardown hooks.
+		val contextsToDestroy = synchronized(contextLock) {
+			val drained = ArrayList(contextInfos)
+			contextInfos.clear()
+			for (info in drained) {
+				info.unsubscribeLogs()
+			}
+			drained
+		}
+
+		for (info in contextsToDestroy) {
+			info.commandLineService.beginCancelForDispose()
+		}
+
 		jsFilesManager.dispose()
 
-		for (info in ArrayList(contextInfos)) {
-			destroyContext(info.context)
+		// Phase 2: Await worker termination across all tabs against one shared grace deadline and
+		// force-cancel GraalJS on any tab still stuck in non-interruptible JS BEFORE invoking
+		// onContextDestroying (which acquires ModuleManager.moduleLock) on any tab.
+		val cancelDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(FORCED_JS_CANCEL_GRACE_MS)
+		val tabsNeedingForceCancel = ArrayList<ContextInfo>()
+		for (info in contextsToDestroy) {
+			val remainingMs = TimeUnit.NANOSECONDS.toMillis(
+				(cancelDeadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+			)
+			if (!info.commandLineService.awaitWorkersTerminated(remainingMs)) {
+				tabsNeedingForceCancel.add(info)
+			}
 		}
+
+		if (tabsNeedingForceCancel.isNotEmpty()) {
+			val forceCancelDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(FORCED_JS_CANCEL_TIMEOUT_MS)
+			// Initiate cancellation across all stuck tabs in parallel first
+			for (info in tabsNeedingForceCancel) {
+				info.context.jsEnv.cancelExecution(0L)
+			}
+			for (info in tabsNeedingForceCancel) {
+				val remainingMs = TimeUnit.NANOSECONDS.toMillis(
+					(forceCancelDeadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+				)
+				if (remainingMs > 0L) {
+					info.context.jsEnv.cancelExecution(remainingMs)
+				}
+			}
+		}
+
+		// Phase 3: Finish REPL disposal, module unload hooks, and context disposal for each tab
+		// whose workers have exited; skip wedged host-I/O tabs so shutdown never hangs on contextLock/moduleLock.
+		for (info in contextsToDestroy) {
+			val workerExited = info !in tabsNeedingForceCancel ||
+				info.commandLineService.awaitWorkersTerminated(POST_CANCEL_WORKER_AWAIT_MS)
+			if (workerExited) {
+				finishContextTeardown(info)
+			} else {
+				(info.context as? ConsoleContext)?.jsUtils?.dispose()
+			}
+		}
+
+		awaitActiveTeardowns(SHUTDOWN_TEARDOWN_AWAIT_MS)
 
 		moduleManager.dispose()
 		currentTabContext = null
+	}
+
+	private fun awaitActiveTeardowns(timeoutMs: Long) {
+		val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+		var interrupted = false
+		while (true) {
+			val snapshot = activeTeardowns.filter { it.thread !== Thread.currentThread() }
+			if (snapshot.isEmpty()) break
+			if (deadlineNanos - System.nanoTime() <= 0L) break
+			for (handle in snapshot) {
+				val waitNanos = deadlineNanos - System.nanoTime()
+				if (waitNanos <= 0L) break
+				try {
+					handle.completed.await(waitNanos, TimeUnit.NANOSECONDS)
+				} catch (_: InterruptedException) {
+					interrupted = true
+					break
+				}
+			}
+			if (interrupted) break
+		}
+		if (interrupted) {
+			Thread.currentThread().interrupt()
+		}
 	}
 
 	fun onOpenScriptFolder(@Suppress("UNUSED_PARAMETER") evt: ScriptsFolderClickEvent) {
@@ -118,8 +201,17 @@ class AppStateManager @JvmOverloads constructor(
 
 	fun onResetCommandLineHandlerEvent(@Suppress("UNUSED_PARAMETER") evt: ResetCommandLineHandlerEvent) {
 		val ctx = currentTabContext ?: return
-		replManager.resetRepl(ctx)
-		ctx.output.addTextEntry("REPL reset to default CommandLineHandler", ReplCommand.SOMEHOW_GREEN)
+		val cls = ctx.commandLineService as? CommandLineService
+		val resetAction = {
+			replManager.resetRepl(ctx)
+			ctx.output.addTextEntry("REPL reset to default CommandLineHandler", ReplCommand.SOMEHOW_GREEN)
+			Unit
+		}
+		if (cls != null) {
+			cls.submitAction(resetAction)
+		} else {
+			resetAction()
+		}
 	}
 
 	// management
@@ -136,17 +228,26 @@ class AppStateManager @JvmOverloads constructor(
 		}
 
 		Platform.runLater {
-			val isAlive = synchronized(contextLock) { info in contextInfos }
+			val isAlive = synchronized(contextLock) {
+				if (info !in contextInfos) {
+					false
+				} else {
+					if (contextInfos.none { it.isSubscribedToLogs }) {
+						info.subscribeToLogs(generalLogs)
+					}
+					true
+				}
+			}
 			if (!isAlive) {
 				return@runLater
 			}
 
-			contextListeners.forEach { it.onNewContextCreated(newContext) }
-
-			synchronized(contextLock) {
-				if (info in contextInfos && contextInfos.none { it.isSubscribedToLogs }) {
-					info.subscribeToLogs(generalLogs)
+			commandLineService.submitAction {
+				val stillAlive = synchronized(contextLock) { info in contextInfos }
+				if (!stillAlive) {
+					return@submitAction
 				}
+				contextListeners.forEach { it.onNewContextCreated(newContext) }
 			}
 		}
 
@@ -154,30 +255,77 @@ class AppStateManager @JvmOverloads constructor(
 	}
 
 	override fun destroyContext(context: IConsoleContext) {
+		val runAsyncOnFx = Platform.isFxApplicationThread()
+		var teardownHandle: TeardownHandle? = null
+
 		val info = synchronized(contextLock) {
 			val found = contextInfos.firstOrNull { it.context == context } ?: return
 			contextInfos.remove(found)
-			found
-		}
-
-		info.commandLineService.dispose()
-
-		contextListeners.forEach { it.onContextDestroying(context) }
-
-		if (context is ConsoleContext) {
-			context.dispose()
-		}
-
-		synchronized(contextLock) {
-			if (info.unsubscribeLogs() && contextInfos.none { it.isSubscribedToLogs }) {
+			if (found.unsubscribeLogs() && contextInfos.none { it.isSubscribedToLogs }) {
 				// find new Context for general logs
 				contextInfos.firstOrNull()?.subscribeToLogs(generalLogs)
 			}
+			if (runAsyncOnFx) {
+				val handle = TeardownHandle()
+				activeTeardowns.add(handle)
+				teardownHandle = handle
+			}
+			found
+		}
+
+		val finishTeardown = Runnable {
+			info.commandLineService.beginCancelForDispose()
+			val workersExited = info.commandLineService.awaitWorkersTerminated(FORCED_JS_CANCEL_GRACE_MS)
+			if (!workersExited) {
+				context.jsEnv.cancelExecution(FORCED_JS_CANCEL_TIMEOUT_MS)
+			}
+
+			if (workersExited || info.commandLineService.awaitWorkersTerminated(POST_CANCEL_WORKER_AWAIT_MS)) {
+				finishContextTeardown(info)
+			} else {
+				(context as? ConsoleContext)?.jsUtils?.dispose()
+			}
+		}
+
+		val handle = teardownHandle
+		if (handle != null) {
+			info.commandLineService.beginCancelForDispose()
+			val thread = Thread({
+				try {
+					finishTeardown.run()
+				} finally {
+					activeTeardowns.remove(handle)
+					handle.completed.countDown()
+				}
+			}, "TheConsole-TabTeardown").apply {
+				isDaemon = true
+			}
+			handle.thread = thread
+			thread.start()
+		} else {
+			finishTeardown.run()
+		}
+	}
+
+	private fun finishContextTeardown(info: ContextInfo) {
+		info.commandLineService.dispose()
+
+		contextListeners.forEach { it.onContextDestroying(info.context) }
+
+		val context = info.context
+		if (context is ConsoleContext) {
+			context.dispose()
 		}
 	}
 
 	override fun setCurrentTabByContext(context: IConsoleContext) {
 		currentTabContext = context
+	}
+
+	private class TeardownHandle {
+		@Volatile
+		var thread: Thread? = null
+		val completed = CountDownLatch(1)
 	}
 
 	private class ContextInfo(
@@ -222,4 +370,11 @@ class AppStateManager @JvmOverloads constructor(
 
 	val viewSettings: IDatabase.ISectionAccessor
 		get() = database.viewSection
+
+	companion object {
+		private const val FORCED_JS_CANCEL_GRACE_MS = 150L
+		private const val FORCED_JS_CANCEL_TIMEOUT_MS = 300L
+		private const val POST_CANCEL_WORKER_AWAIT_MS = 50L
+		private const val SHUTDOWN_TEARDOWN_AWAIT_MS = 1_500L
+	}
 }

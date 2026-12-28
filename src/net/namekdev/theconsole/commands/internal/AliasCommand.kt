@@ -10,52 +10,60 @@ class AliasCommand(
 	protected val aliasManager: AliasManager,
 	protected val storage: ISectionAccessor,
 ) : ICommand {
-	private val tmpArray = ArrayList<String>()
-
 	override fun run(executionContext: IConsoleContext, args: Array<String>): Any? {
 		val utils = executionContext.jsUtils
 		val console = executionContext.proxy
 
 		utils.assertInfo(args.isNotEmpty(), USAGE_INFO)
 
-		val aliases = storage.root.asObject() ?: Json.`object`()
-		var shouldSave = true
+		var shouldSave = false
+		var listText: String? = null
 
-		when (args[0]) {
-			"remove" -> {
-				utils.assertError(args.size == 2, "Usage: alias remove <name>")
-				aliases.remove(args[1])
-				aliasManager.remove(args[1])
-			}
+		storage.withRootLocked { rootVal ->
+			val aliases = rootVal.asObject() ?: Json.`object`()
 
-			"list" -> {
-				utils.assertInfo(aliases.size() > 0, "There is no even a single alias!")
-				shouldSave = false
-
-				tmpArray.clear()
-				tmpArray.ensureCapacity(aliases.size())
-				tmpArray.addAll(aliases.names())
-				tmpArray.sort()
-
-				val text = tmpArray.joinToString("\n") { name ->
-					"$name: ${aliases.get(name).asString()}"
+			when (args[0]) {
+				"remove" -> {
+					utils.assertError(args.size == 2, "Usage: alias remove <name>")
+					aliases.remove(args[1])
+					aliasManager.remove(args[1])
+					shouldSave = true
 				}
-				console.log(text)
+
+				"list" -> {
+					utils.assertInfo(aliases.size() > 0, "There is no even a single alias!")
+
+					val sortedNames = ArrayList<String>(aliases.size())
+					sortedNames.addAll(aliases.names())
+					sortedNames.sort()
+
+					listText = sortedNames.joinToString("\n") { name ->
+						"$name: ${aliases.get(name).asString()}"
+					}
+				}
+
+				else -> {
+					utils.assertInfo(args.size >= 2, USAGE_INFO)
+
+					val aliasName = args[0]
+					val aliasValue = utils.argsToString(args, 1)
+
+					aliases.set(aliasName, aliasValue)
+					aliasManager.put(aliasName, aliasValue)
+					shouldSave = true
+				}
 			}
 
-			else -> {
-				utils.assertInfo(args.size >= 2, USAGE_INFO)
-
-				val aliasName = args[0]
-				val aliasValue = utils.argsToString(args, 1)
-
-				aliases.set(aliasName, aliasValue)
-				aliasManager.put(aliasName, aliasValue)
+			if (shouldSave) {
+				storage.root = aliases
 			}
 		}
 
+		if (listText != null) {
+			console.log(listText)
+		}
+
 		if (shouldSave) {
-			storage.root = aliases
 			storage.save()
 		}
 

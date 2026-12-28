@@ -10,6 +10,7 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.WatchEvent
 import java.util.concurrent.ConcurrentSkipListMap
 import net.namekdev.theconsole.commands.CommandManager
+import net.namekdev.theconsole.repl.ModuleRepl
 import net.namekdev.theconsole.repl.ReplManager
 import net.namekdev.theconsole.scripts.execution.JavaScriptEnvironment
 import net.namekdev.theconsole.scripts.execution.ScriptAssertError
@@ -44,9 +45,11 @@ class ModuleManager @JvmOverloads constructor(
 		override fun onNewContextCreated(context: IConsoleContext) {
 			synchronized(moduleLock) {
 				if (disposed) return
-				initRequireJs(context.jsEnv)
+				ensureRequireJsInitialized(context.jsEnv)
 				loadedModules.forEach { (_, module) ->
-					triggerModuleRequire(context.jsEnv, module, true)
+					if (context.jsEnv.getObject(module.variableName) == null) {
+						triggerModuleRequire(context.jsEnv, module, true)
+					}
 				}
 			}
 		}
@@ -255,12 +258,15 @@ class ModuleManager @JvmOverloads constructor(
 		module.refreshRepl(replManager, module.name, false)
 
 		consoleContextProvider.contexts.forEach { context ->
-			if (replManager.getCurrentRepl(context).name == module.name) {
-				replManager.resetRepl(context)
+			context.jsEnv.withContextLock {
+				if (replManager.getCurrentRepl(context).name == module.name) {
+					replManager.resetRepl(context)
+				}
+				triggerModuleUnload(context.jsEnv, module, true)
 			}
 		}
 
-		triggerModuleUnload(module)
+		triggerModuleUnload(tmpJsEnv, module, false)
 	}
 
 	fun dispose() {
@@ -294,38 +300,44 @@ class ModuleManager @JvmOverloads constructor(
 		}
 
 		val replName = module.name
-		val activeContexts = consoleContextProvider.contexts
-		val contextsUsingModuleRepl = activeContexts.filter { context ->
-			replManager.getCurrentRepl(context).name == replName
-		}
-
-		// Dispose old REPL instances while the old module object is still bound in each tab's JS context
-		contextsUsingModuleRepl.forEach { context ->
-			replManager.resetRepl(context)
-		}
-
-		activeContexts.forEach { context ->
-			triggerModuleRequire(context.jsEnv, module, true)
-		}
-
-		// get current list of commands
+		// get current list of commands and REPL availability from tmpJsEnv up front
 		val commands = getModuleCommandNames(tmpJsEnv, module)
-
-		// load/unload commands
-		module.refreshCommands(this.commandManager, commands)
-
-		// module may or may have had implement REPL
 		val hasRepl = module.refreshRepl(
 			replManager,
 			replName,
 			hasModuleRepl(tmpJsEnv, module),
 		)
 
-		if (hasRepl) {
-			contextsUsingModuleRepl.forEach { context ->
-				replManager.setRepl(context, replName)
+		val activeContexts = consoleContextProvider.contexts
+		activeContexts.forEach { context ->
+			context.jsEnv.withContextLock {
+				val currentRepl = replManager.getCurrentRepl(context)
+				val wasUsingModuleRepl = currentRepl.name == replName
+
+				if (wasUsingModuleRepl) {
+					if (hasRepl && currentRepl is ModuleRepl) {
+						// Dispose old REPL in place without transiently switching handler to basicHandler
+						currentRepl.dispose()
+					} else {
+						replManager.resetRepl(context)
+					}
+				}
+
+				val reloaded = triggerModuleRequire(context.jsEnv, module, true)
+
+				if (wasUsingModuleRepl && hasRepl) {
+					if (reloaded && replManager.getCurrentRepl(context) === currentRepl) {
+						// Only re-attach if the user has not exited/switched the REPL in the meantime
+						replManager.setRepl(context, replName)
+					} else if (!reloaded && replManager.getCurrentRepl(context) === currentRepl) {
+						replManager.resetRepl(context)
+					}
+				}
 			}
 		}
+
+		// load/unload commands
+		module.refreshCommands(this.commandManager, commands)
 
 		return true
 	}
@@ -334,62 +346,62 @@ class ModuleManager @JvmOverloads constructor(
 	 * Load module by `require()`-ing given `.js` file.
 	 */
 	private fun triggerModuleRequire(jsEnv: JavaScriptEnvironment, module: Module, callLoadHooks: Boolean): Boolean {
-		// if same module is already loaded then unload it first
-		triggerModuleUnload(jsEnv, module, callLoadHooks)
+		return jsEnv.withContextLock {
+			ensureRequireJsInitialized(jsEnv)
+			// if same module is already loaded then unload it first
+			triggerModuleUnload(jsEnv, module, callLoadHooks)
 
-		// load module and leave it as a global variable
-		try {
-			val ret = loadModule(jsEnv, module, callLoadHooks, module.context)
-			if (ret is Throwable) {
-				logs.error(ret.toString())
-			} else {
-				return true
+			// load module and leave it as a global variable
+			try {
+				val ret = loadModule(jsEnv, module, callLoadHooks, module.context)
+				if (ret is Throwable) {
+					logs.error(ret.toString())
+					false
+				} else {
+					true
+				}
+			} catch (assertion: ScriptAssertError) {
+				logs.error("${module.name} :: module.onload - assertion error: ")
+				if (assertion.isError) {
+					logs.error(assertion.text)
+				} else {
+					logs.log(assertion.text)
+				}
+				false
+			} catch (exc: Exception) {
+				exc.printStackTrace()
+				false
+			} catch (error: Error) {
+				error.printStackTrace()
+				false
 			}
-		} catch (assertion: ScriptAssertError) {
-			logs.error("${module.name} :: module.onload - assertion error: ")
-			if (assertion.isError) {
-				logs.error(assertion.text)
-			} else {
-				logs.log(assertion.text)
-			}
-		} catch (exc: Exception) {
-			exc.printStackTrace()
-		} catch (error: Error) {
-			error.printStackTrace()
 		}
-
-		return false
-	}
-
-	private fun triggerModuleUnload(module: Module) {
-		consoleContextProvider.contexts.forEach { context ->
-			triggerModuleUnload(context.jsEnv, module, true)
-		}
-		triggerModuleUnload(tmpJsEnv, module, false)
 	}
 
 	private fun triggerModuleUnload(jsEnv: JavaScriptEnvironment, module: Module, callOnUnload: Boolean) {
-		val moduleObj = jsEnv.getObject(module.variableName)
-		val cachePrefix = if (module.relativeDirectory.isNotEmpty()) "${module.relativeDirectory}/" else ""
-		try {
-			jsEnv.executeFunction(
-				MODULE_UNLOADER_SOURCE,
-				module.variableName,
-				module.relativeEntryFilePath,
-				cachePrefix,
-				callOnUnload && moduleObj != null,
-			)
-		} catch (assertion: ScriptAssertError) {
-			logs.error("${module.name} :: module.onunload - assertion error: ")
-			if (assertion.isError) {
-				logs.error(assertion.text)
-			} else {
-				logs.log(assertion.text)
+		jsEnv.withContextLock {
+			val moduleObj = jsEnv.getObject(module.variableName)
+			val cachePrefix = if (module.relativeDirectory.isNotEmpty()) "${module.relativeDirectory}/" else ""
+			try {
+				jsEnv.executeFunction(
+					MODULE_UNLOADER_SOURCE,
+					module.variableName,
+					module.relativeEntryFilePath,
+					cachePrefix,
+					callOnUnload && moduleObj != null,
+				)
+			} catch (assertion: ScriptAssertError) {
+				logs.error("${module.name} :: module.onunload - assertion error: ")
+				if (assertion.isError) {
+					logs.error(assertion.text)
+				} else {
+					logs.log(assertion.text)
+				}
 			}
-		}
 
-		if (moduleObj != null) {
-			jsEnv.unbindObject(module.variableName)
+			if (moduleObj != null) {
+				jsEnv.unbindObject(module.variableName)
+			}
 		}
 	}
 
@@ -411,6 +423,12 @@ class ModuleManager @JvmOverloads constructor(
 
 	private fun hasModuleRepl(jsEnv: JavaScriptEnvironment, module: Module): Boolean =
 		jsEnv.executeFunction(MODULE_HAS_REPL_SOURCE, module.variableName) == true
+
+	private fun ensureRequireJsInitialized(jsEnv: JavaScriptEnvironment) {
+		if (jsEnv.getObject("require") == null) {
+			initRequireJs(jsEnv)
+		}
+	}
 
 	private fun initRequireJs(jsEnv: JavaScriptEnvironment) {
 		val normalizedScriptsDir = scriptsDir.toAbsolutePath().toString().replace('\\', '/')

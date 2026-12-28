@@ -17,8 +17,10 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.Queue
 import java.util.concurrent.ConcurrentSkipListMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.regex.Pattern
-import javafx.application.Platform
 import net.namekdev.theconsole.commands.CommandManager
 import net.namekdev.theconsole.commands.internal.ScriptCommand
 import net.namekdev.theconsole.modules.ModuleManager
@@ -40,30 +42,31 @@ class JsFilesManager @JvmOverloads constructor(
 	private val scriptExtensionMatcher: PathMatcher =
 		FileSystems.getDefault().getPathMatcher("glob:**/*.$SCRIPT_FILE_EXTENSION")
 
+	private val lifecycleLock = Any()
 	private val scriptsLock = Any()
 	private val scripts = ConcurrentSkipListMap<String, ScriptCommand>()
 	private val scriptPaths = HashMap<String, Path>()
 	private var watcher: RecursiveWatcher? = null
+	private var reloadExecutor: ExecutorService? = null
 	@Volatile
 	private var disposed = false
 
 	private val scriptsFolderWatcher = RecursiveWatcher.WatchListener { events ->
-		if (disposed) return@WatchListener
-		runOnFxOrDirect {
-			handleWatchEvents(events)
+		val executor = synchronized(lifecycleLock) {
+			if (disposed) return@WatchListener
+			reloadExecutor ?: Executors.newSingleThreadExecutor { runnable ->
+				Thread(runnable, "TheConsole-ScriptsReload").apply { isDaemon = true }
+			}.also { reloadExecutor = it }
 		}
-	}
 
-	private fun runOnFxOrDirect(action: () -> Unit) {
-		if (Platform.isFxApplicationThread()) {
-			action()
-			return
-		}
 		try {
-			Platform.runLater(action)
-		} catch (_: IllegalStateException) {
-			// JavaFX toolkit not initialized (e.g. headless unit tests)
-			action()
+			executor.execute {
+				if (!disposed) {
+					handleWatchEvents(events)
+				}
+			}
+		} catch (_: RejectedExecutionException) {
+			// Disposed concurrently
 		}
 	}
 
@@ -73,6 +76,7 @@ class JsFilesManager @JvmOverloads constructor(
 			val reloadedModulesInBatch = HashSet<Path>()
 
 			for (evt in events) {
+				if (disposed) return
 				val fullPath = evt.parentFolderPath.resolve(evt.relativePath).toAbsolutePath().normalize()
 				val isScriptFile = scriptExtensionMatcher.matches(fullPath)
 				val handledByModule = moduleManager.handleWatchEvent(fullPath, evt.eventType, isScriptFile, reloadedModulesInBatch)
@@ -112,7 +116,7 @@ class JsFilesManager @JvmOverloads constructor(
 
 		try {
 			val recursiveWatcher = RecursiveWatcher(scriptsWatchDir, 500, scriptsFolderWatcher)
-			val shouldStart = synchronized(scriptsLock) {
+			val shouldStart = synchronized(lifecycleLock) {
 				if (disposed) {
 					false
 				} else {
@@ -129,13 +133,17 @@ class JsFilesManager @JvmOverloads constructor(
 	}
 
 	fun dispose() {
-		val currentWatcher = synchronized(scriptsLock) {
+		val currentWatcher: RecursiveWatcher?
+		val currentReloadExecutor: ExecutorService?
+		synchronized(lifecycleLock) {
 			disposed = true
-			val existing = watcher
+			currentWatcher = watcher
 			watcher = null
-			existing
+			currentReloadExecutor = reloadExecutor
+			reloadExecutor = null
 		}
 		currentWatcher?.stop()
+		currentReloadExecutor?.shutdownNow()
 	}
 
 	private val logs: AppLogs

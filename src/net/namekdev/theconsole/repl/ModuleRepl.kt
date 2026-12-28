@@ -1,5 +1,6 @@
 package net.namekdev.theconsole.repl
 
+import java.util.concurrent.atomic.AtomicBoolean
 import net.namekdev.theconsole.commands.api.ICommandLineHandler
 import net.namekdev.theconsole.commands.api.ICommandLineUtils
 import net.namekdev.theconsole.modules.Module
@@ -11,7 +12,9 @@ class ModuleRepl(
 	private val module: Module,
 	private val context: IConsoleContext,
 ) : ICommandLineHandler {
+	@Volatile
 	private var utils: ICommandLineUtils? = null
+	private val disposed = AtomicBoolean(false)
 
 	override fun init(context: IConsoleContext, utils: ICommandLineUtils) {
 		this.utils = utils
@@ -62,6 +65,7 @@ class ModuleRepl(
 	}
 
 	override fun dispose() {
+		if (!disposed.compareAndSet(false, true)) return
 		try {
 			context.jsEnv.executeFunction(REPL_DISPOSE_SOURCE, module.variableName)
 		} catch (assertion: ScriptAssertError) {

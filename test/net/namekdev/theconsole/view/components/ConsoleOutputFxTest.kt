@@ -495,6 +495,444 @@ class ConsoleOutputFxTest {
 		flushFxThread()
 	}
 
+	@Test
+	fun reservedSlotsHandleClearInsideCommandWithoutDetachedDomErrors() {
+		val webView = runOnFxThread { WebView() }
+		val output = runOnFxThread { ConsoleOutput(webView) }
+		waitForWebViewLoaded(webView)
+
+		try {
+			// Reserve slotA and slotB
+			val promptA = output.addInputEntry("cmdA")
+			val slotA = output.reserveOutputSlot(promptA, "cmdA")
+			val promptB = output.addInputEntry("cmdB")
+			val slotB = output.reserveOutputSlot(promptB, "cmdB")
+			flushFxThread()
+			assertEquals(listOf("> cmdA", "> cmdB"), getAllPreTexts(webView))
+
+			// Execute inside slotA: log before clear, call clear(), flush, then submit cmdC and log after clear
+			output.withOutputSlot(slotA) {
+				// First matching addInputEntry("cmdA") is deduplicated
+				val echoed = output.addInputEntry("cmdA")
+				assertTrue("Deduplicated prompt entry should be returned", echoed === promptA)
+
+				val beforeClear = output.addTextEntry("A-before-clear")
+				output.clear()
+				flushFxThread()
+				assertFalse("Entry before clear must be disposed", beforeClear.isValid)
+				assertEquals(0, getPreCount(webView))
+				assertEquals("", runOnFxThread { webView.engine.executeScript("document.body.textContent") as String })
+
+				// Another command submitted on the FX thread after clear() gets its own prompt + slot after slotA and slotB
+				val slotC = runOnFxThread {
+					val promptC = output.addInputEntry("cmdC")
+					output.reserveOutputSlot(promptC, "cmdC")
+				}
+
+				// Logging into slotA after clear() must succeed with no detached DOM errors and land BEFORE > cmdC
+				output.addTextEntry("A-after-clear")
+				flushFxThread()
+
+				// Release slotA when exiting withOutputSlot; also test slotB and slotC afterwards
+				slotC
+			}.let { slotC ->
+				// Execute inside slotB: since clear() wiped > cmdB, addInputEntry("cmdB") re-renders > cmdB cleanly
+				output.withOutputSlot(slotB) {
+					output.addInputEntry("cmdB")
+					output.addTextEntry("B-output")
+				}
+				output.withOutputSlot(slotC) {
+					output.addInputEntry("cmdC")
+					output.addTextEntry("C-output")
+				}
+			}
+
+			flushFxThread()
+			assertEquals(
+				listOf("A-after-clear", "> cmdB", "B-output", "> cmdC", "C-output"),
+				getAllPreTexts(webView),
+			)
+			assertEquals(0, getCommentCount(webView))
+		} finally {
+			runOnFxThread { output.dispose() }
+			flushFxThread()
+		}
+	}
+
+	@Test
+	fun reservedSlotsRespectMaxEntriesEvictionEntryMutationFontSizeAndDispose() {
+		val webView = runOnFxThread { WebView() }
+		val output = runOnFxThread { ConsoleOutput(webView, maxEntries = 5) }
+		waitForWebViewLoaded(webView)
+
+		try {
+			val promptA = output.addInputEntry("cmdA")
+			val slotA = output.reserveOutputSlot(promptA, "cmdA")
+			val promptB = output.addInputEntry("cmdB")
+			val slotB = output.reserveOutputSlot(promptB, "cmdB")
+			flushFxThread()
+
+			// Insert 5 entries into slotA (plus > cmdA and > cmdB = 7 total -> top 2 evicted: > cmdA and A-0)
+			val aEntries = output.withOutputSlot(slotA) {
+				(0 until 5).map { i -> output.addTextEntry("A-$i") }
+			}
+			flushFxThread()
+
+			assertEquals(5, getPreCount(webView))
+			assertFalse("> cmdA should be evicted from top", promptA.isValid)
+			assertFalse("A-0 should be evicted from top", aEntries[0].isValid)
+			assertTrue("A-1..A-4 and > cmdB should remain valid", aEntries[1].isValid && promptB.isValid)
+			assertEquals(listOf("A-1", "A-2", "A-3", "A-4", "> cmdB"), getAllPreTexts(webView))
+
+			// Live mutation of an entry inserted via a slot updates DOM in place
+			aEntries[4].text = "A-4-updated"
+			flushFxThread()
+			assertEquals(listOf("A-1", "A-2", "A-3", "A-4-updated", "> cmdB"), getAllPreTexts(webView))
+
+			// Font size update works cleanly alongside open slotB
+			output.fontSize = 20
+			val bEntry = output.withOutputSlot(slotB) {
+				output.addErrorEntry("B-err")
+			}
+			flushFxThread()
+
+			assertEquals(5, getPreCount(webView))
+			assertFalse("A-1 should be evicted when B-err arrives", aEntries[1].isValid)
+			assertTrue(bEntry.isValid)
+			assertEquals(listOf("A-2", "A-3", "A-4-updated", "> cmdB", "B-err"), getAllPreTexts(webView))
+			assertEquals(0, getCommentCount(webView))
+
+			// Disposing while a slot is still open cleans up cleanly without errors
+			val openPrompt = output.addInputEntry("cmdOpen")
+			val openSlot = output.reserveOutputSlot(openPrompt, "cmdOpen")
+			runOnFxThread { output.dispose() }
+			flushFxThread()
+			openSlot.release()
+			assertFalse(openPrompt.isValid)
+		} finally {
+			runOnFxThread { output.dispose() }
+			flushFxThread()
+		}
+	}
+
+	@Test
+	fun fullBufferSlottedBurstAtTailUsesFastClearPathAndPreservesSlotAnchoring() {
+		val webView = runOnFxThread { WebView() }
+		val output = runOnFxThread { ConsoleOutput(webView, maxEntries = 5) }
+		waitForWebViewLoaded(webView)
+
+		try {
+			// Fill the buffer to capacity and open a reserved slot at the tail
+			val initial = runOnFxThread {
+				val prior = (0 until 4).map { i -> output.addTextEntry("old-$i") }
+				val promptA = output.addInputEntry("burstA")
+				val slotA = output.reserveOutputSlot(promptA, "burstA")
+				Triple(prior, promptA, slotA)
+			}
+			flushFxThread()
+			assertEquals(5, getPreCount(webView))
+			assertEquals(1, getCommentCount(webView))
+
+			// Capture the original comment anchor node and observe childList removals on body:
+			// body.textContent = "" replaces all children in a single MutationRecord and recreates the comment anchor,
+			// whereas individual removeChild calls would emit 5 separate removal records and keep the original comment node.
+			runOnFxThread {
+				webView.engine.executeScript(
+					"""
+					window.__originalComment = null;
+					for (var i = 0; i < document.body.childNodes.length; i++) {
+						if (document.body.childNodes[i].nodeType === 8) {
+							window.__originalComment = document.body.childNodes[i];
+							break;
+						}
+					}
+					window.__removalRecordCount = 0;
+					window.__observer = new MutationObserver(function(records) {
+						for (var i = 0; i < records.length; i++) {
+							if (records[i].removedNodes && records[i].removedNodes.length > 0) {
+								window.__removalRecordCount++;
+							}
+						}
+					});
+					window.__observer.observe(document.body, { childList: true });
+					""".trimIndent()
+				)
+			}
+
+			val slotA = initial.third
+			var burstRemovalRecords = -1
+			var anchorRecreated = false
+			val burstEntries: List<IConsoleOutputEntry> = output.withOutputSlot(slotA) {
+				// Pause FX thread briefly so all 5 burst appends coalesce into one flushPending() batch
+				val fxPaused = CountDownLatch(1)
+				val releaseFx = CountDownLatch(1)
+				Platform.runLater {
+					fxPaused.countDown()
+					releaseFx.await(5, TimeUnit.SECONDS)
+				}
+				assertTrue("Timed out waiting for FX pause latch", fxPaused.await(5, TimeUnit.SECONDS))
+				val created = try {
+					(0 until 5).map { i -> output.addTextEntry("burst-$i") }
+				} finally {
+					releaseFx.countDown()
+				}
+				flushFxThread()
+				flushFxThread()
+
+				burstRemovalRecords = runOnFxThread {
+					(webView.engine.executeScript(
+						"""
+						(function() {
+							var pending = window.__observer.takeRecords();
+							for (var i = 0; i < pending.length; i++) {
+								if (pending[i].removedNodes && pending[i].removedNodes.length > 0) {
+									window.__removalRecordCount++;
+								}
+							}
+							return window.__removalRecordCount;
+						})()
+						""".trimIndent()
+					) as Number).toInt()
+				}
+				anchorRecreated = runOnFxThread {
+					webView.engine.executeScript(
+						"""
+						(function() {
+							var cur = null;
+							for (var i = 0; i < document.body.childNodes.length; i++) {
+								if (document.body.childNodes[i].nodeType === 8) {
+									cur = document.body.childNodes[i];
+									break;
+								}
+							}
+							return cur !== null && cur !== window.__originalComment;
+						})()
+						""".trimIndent()
+					) as Boolean
+				}
+				assertEquals(
+					"Expected 5 burst entries in DOM after full-buffer tail slot replacement",
+					listOf("burst-0", "burst-1", "burst-2", "burst-3", "burst-4"),
+					getAllPreTexts(webView),
+				)
+				assertEquals("Slot anchor must remain attached after fast-path clear", 1, getCommentCount(webView))
+
+				// Submit a later prompt on FX thread, then write one more line into slotA to verify anchor survived
+				runOnFxThread {
+					output.addInputEntry("laterCmd")
+				}
+				output.addTextEntry("burst-after-clear")
+				created
+			}
+			flushFxThread()
+			flushFxThread()
+
+			// Old entries must all be disposed
+			initial.first.forEach { assertFalse("Old entry must be disposed", it.isValid) }
+			assertFalse("Old promptA must be disposed", initial.second.isValid)
+			assertFalse("burst-0 should be evicted by laterCmd", burstEntries[0].isValid)
+			assertFalse("burst-1 should be evicted by burst-after-clear", burstEntries[1].isValid)
+			assertTrue("burst-2 should remain valid", burstEntries[2].isValid)
+
+			// Verify fast clear path ran: 1 bulk textContent="" removal record + recreated comment anchor
+			assertTrue("Fast clearDomEntries() path should have cleared body and recreated the slot comment anchor", anchorRecreated)
+			assertEquals(
+				"Full-buffer tail slot burst must use single bulk clear instead of individual removeChild calls",
+				1,
+				burstRemovalRecords,
+			)
+
+			// Slot anchor survived clearDomEntries() recreation so burst-after-clear landed BEFORE > laterCmd
+			assertEquals(
+				listOf("burst-2", "burst-3", "burst-4", "burst-after-clear", "> laterCmd"),
+				getAllPreTexts(webView),
+			)
+			assertEquals(0, getCommentCount(webView))
+		} finally {
+			runOnFxThread { output.dispose() }
+			flushFxThread()
+		}
+	}
+
+	@Test
+	fun boundedFlushYieldsToFxBetweenChunksAndAutoReschedulesUnderContinuousProducer() {
+		val webView = runOnFxThread { WebView() }
+		val output = runOnFxThread { ConsoleOutput(webView, maxEntries = 10, maxBatchOps = 25) }
+		waitForWebViewLoaded(webView)
+
+		try {
+			// 1) Burst of 60 ops (> maxBatchOps = 25) yields after first chunk and auto-flushes remaining chunks
+			val fxProbeAfterFirstChunk = java.util.concurrent.atomic.AtomicInteger(-1)
+			runOnFxThread {
+				for (i in 0 until 60) {
+					output.addTextEntry("chunk-$i")
+				}
+				// Queued right after the initial flushPending() scheduled by addTextEntry("chunk-0"):
+				// because flushPending() caps at 25 ops and yields before scheduling the next chunk,
+				// this runnable executes after chunk 1 (at most 10 entries, ending at chunk-24), NOT chunk-59!
+				Platform.runLater {
+					val count = (webView.engine.executeScript("document.querySelectorAll('pre').length") as Number).toInt()
+					if (count > 0) {
+						val last = webView.engine.executeScript("document.querySelectorAll('pre')[${count - 1}].textContent") as String
+						fxProbeAfterFirstChunk.set(last.removePrefix("chunk-").toInt())
+					}
+				}
+			}
+
+			// Wait for all automatic follow-up flush passes to finish without stranding chunk-59
+			waitUntil(5_000) {
+				val texts = getAllPreTexts(webView)
+				texts.size == 10 && texts.last() == "chunk-59"
+			}
+
+			assertEquals(
+				"First flush pass should stop at maxBatchOps (25 -> chunk-24) and yield to FX events",
+				24,
+				fxProbeAfterFirstChunk.get(),
+			)
+			assertEquals(
+				(50 until 60).map { "chunk-$it" },
+				getAllPreTexts(webView),
+			)
+
+			// 2) Continuous background producer must not starve FX Application Thread runnables
+			val stopProducer = java.util.concurrent.atomic.AtomicBoolean(false)
+			val producerStarted = CountDownLatch(1)
+			val producerCounter = java.util.concurrent.atomic.AtomicInteger(0)
+			val producer = Thread({
+				producerStarted.countDown()
+				while (!stopProducer.get()) {
+					val n = producerCounter.incrementAndGet()
+					output.addTextEntry("stream-$n")
+				}
+			}, "Test-ContinuousProducer").apply { isDaemon = true }
+			producer.start()
+			assertTrue(producerStarted.await(5, TimeUnit.SECONDS))
+
+			try {
+				// Schedule multiple FX runnables while producer is actively flooding pendingOperations
+				repeat(5) {
+					val probeLatch = CountDownLatch(1)
+					Platform.runLater { probeLatch.countDown() }
+					assertTrue("FX thread must remain responsive under continuous output flood", probeLatch.await(2, TimeUnit.SECONDS))
+				}
+			} finally {
+				stopProducer.set(true)
+				producer.join(5_000)
+			}
+
+			// Final entry emitted right before stopping must never be stranded
+			val finalMarker = "stream-final-sentinel"
+			output.addTextEntry(finalMarker)
+			waitUntil(5_000) {
+				val texts = getAllPreTexts(webView)
+				texts.isNotEmpty() && texts.last() == finalMarker
+			}
+			assertEquals(10, getPreCount(webView))
+		} finally {
+			runOnFxThread { output.dispose() }
+			flushFxThread()
+		}
+	}
+
+	@Test
+	fun atomicReservePromptOutputSlotPreservesPromptAdjacencyUnderConcurrentLogsAndClears() {
+		val webView = runOnFxThread { WebView() }
+		val output = runOnFxThread { ConsoleOutput(webView) }
+		waitForWebViewLoaded(webView)
+
+		try {
+			// 1) Concurrent background logs must never sneak between a command's prompt and its slotted output
+			val stopBg = java.util.concurrent.atomic.AtomicBoolean(false)
+			val bgLogger = Thread({
+				var n = 0
+				while (!stopBg.get() && n < 500) {
+					output.addTextEntry("bg-${n++}")
+					Thread.yield()
+				}
+			}, "Test-BgLogger").apply { isDaemon = true }
+			bgLogger.start()
+
+			val cmdCount = 40
+			val execPool = Executors.newSingleThreadExecutor()
+			try {
+				val slots = ArrayList<Pair<Int, net.namekdev.theconsole.view.api.IConsoleOutputSlot>>(cmdCount)
+				for (i in 0 until cmdCount) {
+					val slot = output.reservePromptOutputSlot("cmd-$i")
+					slots.add(Pair(i, slot))
+				}
+				val futures = slots.map { (i, slot) ->
+					execPool.submit {
+						output.withOutputSlot(slot) {
+							output.addInputEntry("cmd-$i")
+							output.addTextEntry("out-$i")
+						}
+					}
+				}
+				futures.forEach { it.get(10, TimeUnit.SECONDS) }
+			} finally {
+				stopBg.set(true)
+				bgLogger.join(5_000)
+				execPool.shutdownNow()
+			}
+
+			waitUntil(5_000) {
+				getAllPreTexts(webView).contains("out-${cmdCount - 1}") && getCommentCount(webView) == 0
+			}
+			flushFxThread()
+
+			val textsAfterBg = getAllPreTexts(webView)
+			for (i in 0 until cmdCount) {
+				val promptIdx = textsAfterBg.indexOf("> cmd-$i")
+				val outIdx = textsAfterBg.indexOf("out-$i")
+				assertTrue("Expected > cmd-$i in output", promptIdx >= 0)
+				assertEquals("out-$i must appear immediately after > cmd-$i with no interleaved bg log", promptIdx + 1, outIdx)
+				assertEquals("Prompt > cmd-$i must not be duplicated", 1, textsAfterBg.count { it == "> cmd-$i" })
+			}
+
+			// 2) Concurrent clear() racing reservePromptOutputSlot() before command execution must never drop or duplicate the prompt
+			val clearPool = Executors.newFixedThreadPool(2)
+			try {
+				repeat(30) { round ->
+					output.clear()
+					flushFxThread()
+
+					val start = CountDownLatch(1)
+					val clearTask = clearPool.submit {
+						start.await()
+						output.clear()
+					}
+					val reserveTask = clearPool.submit(Callable {
+						start.await()
+						output.reservePromptOutputSlot("rcmd-$round")
+					})
+					start.countDown()
+					clearTask.get(5, TimeUnit.SECONDS)
+					val slot = reserveTask.get(5, TimeUnit.SECONDS)
+
+					// Execute command BEFORE any FX flush runs (exercises clearGeneration deduplication decision)
+					output.withOutputSlot(slot) {
+						output.addInputEntry("rcmd-$round")
+						output.addTextEntry("rout-$round")
+					}
+					flushFxThread()
+					flushFxThread()
+
+					assertEquals(
+						"Round $round: prompt must never be dropped or duplicated regardless of clear()/reserve interleaving",
+						listOf("> rcmd-$round", "rout-$round"),
+						getAllPreTexts(webView),
+					)
+				}
+			} finally {
+				clearPool.shutdownNow()
+			}
+		} finally {
+			runOnFxThread { output.dispose() }
+			flushFxThread()
+		}
+	}
+
 	private data class PreLoadFixture(
 		val webView: WebView,
 		val preClear1: IConsoleOutputEntry,
@@ -551,5 +989,27 @@ class ConsoleOutputFxTest {
 
 		private fun getPreText(webView: WebView, index: Int): String =
 			runOnFxThread { webView.engine.executeScript("document.querySelectorAll('pre')[$index].textContent") as String }
+
+		private fun getAllPreTexts(webView: WebView): List<String> = runOnFxThread {
+			val count = (webView.engine.executeScript("document.querySelectorAll('pre').length") as Number).toInt()
+			(0 until count).map { idx ->
+				webView.engine.executeScript("document.querySelectorAll('pre')[$idx].textContent") as String
+			}
+		}
+
+		private fun getCommentCount(webView: WebView): Int = runOnFxThread {
+			(webView.engine.executeScript(
+				"""
+				(function() {
+					var n = 0;
+					var nodes = document.body.childNodes;
+					for (var i = 0; i < nodes.length; i++) {
+						if (nodes[i].nodeType === 8) n++;
+					}
+					return n;
+				})()
+				""".trimIndent()
+			) as Number).toInt()
+		}
 	}
 }

@@ -12,11 +12,12 @@ class CommandLineHandler(
 ) : ICommandLineHandler {
 	private val aliasManager: AliasManager = commandManager.aliases
 
+	@Volatile
 	private var consoleContext: IConsoleContext? = null
+	@Volatile
 	private var consoleOutput: IConsoleOutput? = null
+	@Volatile
 	private var utils: ICommandLineUtils? = null
-
-	private val commandNames = ArrayList<String>()
 
 	override fun init(context: IConsoleContext, utils: ICommandLineUtils) {
 		this.consoleContext = context
@@ -66,8 +67,7 @@ class CommandLineHandler(
 		val namePart = currentUtils.getInput()
 
 		// search between true commands and command aliases
-		commandNames.clear()
-		commandNames.ensureCapacity(commandManager.commandCount + aliasManager.aliasCount)
+		val commandNames = ArrayList<String>(commandManager.commandCount + aliasManager.aliasCount)
 		commandManager.findCommandNamesStartingWith(namePart, commandNames)
 		aliasManager.findAliasesStartingWith(namePart, commandNames)
 

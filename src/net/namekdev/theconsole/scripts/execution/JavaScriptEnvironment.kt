@@ -1,6 +1,9 @@
 package net.namekdev.theconsole.scripts.execution
 
 import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.graalvm.polyglot.Context
 import org.graalvm.polyglot.Engine
 import org.graalvm.polyglot.HostAccess
@@ -17,7 +20,9 @@ class JavaScriptEnvironment : AutoCloseable {
 	private val contextLock = Any()
 	private val context: Context
 	private val cachedFunctions = IdentityHashMap<Source, Value>()
-	private var closed = false
+	private val closed = AtomicBoolean(false)
+	private val closeCompleted = AtomicBoolean(false)
+	private val cancelCompletedLatch = CountDownLatch(1)
 
 	@JvmField
 	val tempArgs = TemporaryArgs()
@@ -62,18 +67,22 @@ class JavaScriptEnvironment : AutoCloseable {
 	}
 
 	fun bindClass(variableName: String, classPath: String) {
+		if (closed.get()) return
 		synchronized(contextLock) {
-			if (closed) return
+			if (closed.get()) return
 			try {
 				context.eval("js", "var $variableName = Java.type('$classPath');")
 			} catch (_: PolyglotException) {
+			} catch (exc: IllegalStateException) {
+				if (!closed.get()) throw exc
 			}
 		}
 	}
 
 	fun bindObject(variableName: String, obj: Any?) {
+		if (closed.get()) return
 		synchronized(contextLock) {
-			if (closed) return
+			if (closed.get()) return
 			try {
 				context.getBindings("js").putMember(variableName, obj)
 			} catch (_: Exception) {
@@ -82,27 +91,43 @@ class JavaScriptEnvironment : AutoCloseable {
 	}
 
 	fun unbindObject(variableName: String) {
+		if (closed.get()) return
 		synchronized(contextLock) {
-			if (closed) return
-			val bindings = context.getBindings("js")
-			if (bindings.hasMember(variableName)) {
-				try {
-					bindings.removeMember(variableName)
-				} catch (_: UnsupportedOperationException) {
-					bindings.putMember(variableName, null)
+			if (closed.get()) return
+			try {
+				val bindings = context.getBindings("js")
+				if (bindings.hasMember(variableName)) {
+					try {
+						bindings.removeMember(variableName)
+					} catch (_: UnsupportedOperationException) {
+						bindings.putMember(variableName, null)
+					}
 				}
+			} catch (exc: PolyglotException) {
+				if (!exc.isCancelled && !closed.get()) throw exc
+			} catch (exc: IllegalStateException) {
+				if (!closed.get()) throw exc
 			}
 		}
 	}
 
 	fun getObject(variableName: String): Any? {
+		if (closed.get()) return null
 		synchronized(contextLock) {
-			if (closed) return null
-			val bindings = context.getBindings("js")
-			if (!bindings.hasMember(variableName)) {
-				return null
+			if (closed.get()) return null
+			return try {
+				val bindings = context.getBindings("js")
+				if (!bindings.hasMember(variableName)) {
+					null
+				} else {
+					val value = unwrapValue(bindings.getMember(variableName))
+					if (closed.get()) null else value
+				}
+			} catch (exc: PolyglotException) {
+				if (exc.isCancelled || closed.get()) null else throw exc
+			} catch (exc: IllegalStateException) {
+				if (closed.get()) null else throw exc
 			}
-			return unwrapValue(bindings.getMember(variableName))
 		}
 	}
 
@@ -112,11 +137,13 @@ class JavaScriptEnvironment : AutoCloseable {
 
 	fun eval(source: Source): Any? = executeSafely { context.eval(source) }
 
-	fun evalToStringArray(code: String): Array<String> =
-		synchronized(contextLock) {
-			if (closed) return emptyArray()
+	fun evalToStringArray(code: String): Array<String> {
+		if (closed.get()) return emptyArray()
+		return synchronized(contextLock) {
+			if (closed.get()) return emptyArray()
 			toStringArraySafely(eval(code))
 		}
+	}
 
 	fun executeFunction(source: Source, vararg args: Any?): Any? =
 		executeSafely {
@@ -124,11 +151,15 @@ class JavaScriptEnvironment : AutoCloseable {
 			fn.execute(*args)
 		}
 
-	fun executeFunctionToStringArray(source: Source, vararg args: Any?): Array<String> =
-		synchronized(contextLock) {
-			if (closed) return emptyArray()
+	fun executeFunctionToStringArray(source: Source, vararg args: Any?): Array<String> {
+		if (closed.get()) return emptyArray()
+		return synchronized(contextLock) {
+			if (closed.get()) return emptyArray()
 			toStringArraySafely(executeFunction(source, *args))
 		}
+	}
+
+	fun <T> withContextLock(action: () -> T): T = synchronized(contextLock) { action() }
 
 	fun <T> withTempArgs(
 		args: Array<out Any?>? = null,
@@ -150,12 +181,16 @@ class JavaScriptEnvironment : AutoCloseable {
 	}
 
 	private fun toStringArraySafely(ret: Any?): Array<String> {
-		if (ret == null || ret is Throwable) {
+		if (ret == null || ret is Throwable || closed.get()) {
 			return emptyArray()
 		}
 		return try {
-			toStringArray(ret)
+			val result = toStringArray(ret)
+			if (closed.get()) emptyArray() else result
 		} catch (exc: PolyglotException) {
+			if (exc.isCancelled || closed.get()) {
+				return emptyArray()
+			}
 			if (exc.isHostException) {
 				val hostExc = exc.asHostException()
 				if (hostExc is ScriptAssertError || hostExc is Error) {
@@ -163,15 +198,22 @@ class JavaScriptEnvironment : AutoCloseable {
 				}
 			}
 			emptyArray()
+		} catch (exc: IllegalStateException) {
+			if (closed.get()) emptyArray() else throw exc
 		}
 	}
 
 	private inline fun executeSafely(action: () -> Value?): Any? {
+		if (closed.get()) return null
 		synchronized(contextLock) {
-			if (closed) return null
+			if (closed.get()) return null
 			return try {
-				unwrapValue(action())
+				val result = unwrapValue(action())
+				if (closed.get()) null else result
 			} catch (exc: PolyglotException) {
+				if (exc.isCancelled || closed.get()) {
+					return null
+				}
 				if (exc.isHostException) {
 					val hostExc = exc.asHostException()
 					if (hostExc is ScriptAssertError) {
@@ -183,18 +225,78 @@ class JavaScriptEnvironment : AutoCloseable {
 				}
 				exc
 			} catch (exc: Exception) {
+				if (closed.get()) {
+					return null
+				}
 				exc.printStackTrace()
 				exc
 			}
 		}
 	}
 
+	/**
+	 * Immediately cancels any in-flight JavaScript execution and initiates closing the underlying
+	 * GraalJS context without blocking on [contextLock]. Runs `context.close(true)` on a daemon
+	 * canceller thread and waits up to [timeoutMs] so callers never hang indefinitely if a worker
+	 * is wedged inside an uninterruptible host I/O call.
+	 *
+	 * @return `true` if `context.close(true)` completed within [timeoutMs], `false` if it timed out.
+	 */
+	@JvmOverloads
+	fun cancelExecution(timeoutMs: Long = DEFAULT_CANCEL_TIMEOUT_MS): Boolean {
+		val completed = cancelCompletedLatch
+		if (closed.compareAndSet(false, true)) {
+			Thread({
+				try {
+					context.close(true)
+				} catch (_: Exception) {
+				} finally {
+					closeCompleted.set(true)
+					completed.countDown()
+					synchronized(contextLock) {
+						cachedFunctions.clear()
+					}
+				}
+			}, "TheConsole-JsCancel").apply {
+				isDaemon = true
+				start()
+			}
+		} else if (closeCompleted.get()) {
+			completed.countDown()
+		}
+
+		if (timeoutMs <= 0L) {
+			return completed.count == 0L
+		}
+		return try {
+			completed.await(timeoutMs, TimeUnit.MILLISECONDS)
+		} catch (_: InterruptedException) {
+			Thread.currentThread().interrupt()
+			completed.count == 0L
+		}
+	}
+
 	override fun close() {
+		if (closed.get()) {
+			if (closeCompleted.get()) {
+				cancelCompletedLatch.countDown()
+			}
+			return
+		}
 		synchronized(contextLock) {
-			if (!closed) {
-				closed = true
+			if (closed.compareAndSet(false, true)) {
 				cachedFunctions.clear()
-				context.close(true)
+				try {
+					context.close(true)
+				} finally {
+					closeCompleted.set(true)
+					cancelCompletedLatch.countDown()
+				}
+			} else {
+				cachedFunctions.clear()
+				if (closeCompleted.get()) {
+					cancelCompletedLatch.countDown()
+				}
 			}
 		}
 	}
@@ -207,6 +309,8 @@ class JavaScriptEnvironment : AutoCloseable {
 	}
 
 	companion object {
+		const val DEFAULT_CANCEL_TIMEOUT_MS = 500L
+
 		private val SHARED_ENGINE: Engine = Engine.newBuilder("js")
 			.option("engine.WarnInterpreterOnly", "false")
 			.build()
@@ -238,7 +342,11 @@ class JavaScriptEnvironment : AutoCloseable {
 
 		private fun toNonNullString(elem: Any?): String? = when {
 			elem == null -> null
-			elem is Value -> if (elem.isNull) null else elem.toString()
+			elem is Value -> when {
+				elem.isNull -> null
+				elem.isString -> elem.asString()
+				else -> elem.toString()
+			}
 			else -> elem.toString()
 		}
 

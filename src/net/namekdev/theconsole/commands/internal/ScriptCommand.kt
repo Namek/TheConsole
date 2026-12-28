@@ -11,21 +11,21 @@ class ScriptCommand(
 ) : ICommand {
 	private val context = ScriptContext(scriptStorage)
 
-	private var supportsArgumentCompletion = false
-	private var code: String = ""
+	@Volatile
+	private var snapshot = ScriptSnapshot("", false)
 
 	override fun run(executionContext: IConsoleContext, args: Array<String>): Any? =
-		executionContext.runJs(this.code, args, context)
+		executionContext.runJs(snapshot.code, args, context)
 
 	override fun completeArgument(executionContext: IConsoleContext, testArgument: String): Array<String>? {
-		if (!supportsArgumentCompletion) return null
+		val current = snapshot
+		if (!current.supportsArgumentCompletion) return null
 
-		val scriptCode = code
 		return try {
 			val completionContext = ScriptContext(context.Storage).apply {
 				argToComplete = testArgument
 			}
-			val arr = executionContext.runJsToStringArray(scriptCode, null, completionContext)
+			val arr = executionContext.runJsToStringArray(current.code, null, completionContext)
 			if (arr.isNotEmpty()) arr else null
 		} catch (_: Exception) {
 			null
@@ -33,7 +33,11 @@ class ScriptCommand(
 	}
 
 	fun setup(code: String, features: Collection<String>) {
-		this.code = code
-		this.supportsArgumentCompletion = features.contains("argumentCompletion")
+		snapshot = ScriptSnapshot(code, features.contains("argumentCompletion"))
 	}
+
+	private class ScriptSnapshot(
+		val code: String,
+		val supportsArgumentCompletion: Boolean,
+	)
 }

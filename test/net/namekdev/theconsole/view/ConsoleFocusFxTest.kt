@@ -331,11 +331,13 @@ class ConsoleFocusFxTest {
 		commandManager.put("help", mock(ICommand::class.java))
 		commandManager.put("history", mock(ICommand::class.java))
 
+		val createdServices = ArrayList<CommandLineService>()
 		val contextManager = createStubContextManager(onCreate = { input, output ->
 			val ctx = mock(IConsoleContext::class.java)
 			`when`(ctx.input).thenReturn(input)
 			`when`(ctx.output).thenReturn(output)
 			val cls = CommandLineService(ctx, commandManager)
+			createdServices.add(cls)
 			val delegate = cls.handler
 			cls.handler = object : ICommandLineHandler {
 				override fun init(context: IConsoleContext, utils: ICommandLineUtils) = delegate.init(context, utils)
@@ -375,72 +377,77 @@ class ConsoleFocusFxTest {
 		waitUntilFocused(window, prompt)
 		waitForWebViewLoaded(webView)
 
-		// 1) JavaFX TAB key completes unique command and keeps prompt focused
-		runVoidOnFxThread {
-			prompt.text = "he"
-			prompt.positionCaret(2)
-			fireTabSequence(prompt, shift = false, ctrl = false)
+		try {
+			// 1) JavaFX TAB key completes unique command and keeps prompt focused
+			runVoidOnFxThread {
+				prompt.text = "he"
+				prompt.positionCaret(2)
+				fireTabSequence(prompt, shift = false, ctrl = false)
+			}
+			waitUntil(2000) { completionCalls.get() == 1 && "help " == runOnFxThread { prompt.text } }
+			flushFxThread()
+
+			assertEquals("TAB should trigger completion exactly once", 1, completionCalls.get())
+			assertEquals("TAB should auto-complete command with trailing space", "help ", runOnFxThread { prompt.text })
+			assertEquals("Caret should move to end of completed command", 5, runOnFxThread { prompt.caretPosition })
+			assertSame("Scene focusOwner should remain promptInput after TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
+			assertTrue("promptInput should remain focused after TAB", runOnFxThread { prompt.isFocused })
+
+			// 2) Pressing TAB via AWT/Swing JFXPanel also auto-completes and keeps focus
+			runVoidOnFxThread {
+				prompt.text = "hi"
+				prompt.positionCaret(2)
+			}
+			flushFxThread()
+			runVoidOnEdt {
+				val now = System.currentTimeMillis()
+				val kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+				kfm.dispatchKeyEvent(java.awt.event.KeyEvent(window.fxContainer, java.awt.event.KeyEvent.KEY_PRESSED, now, 0, java.awt.event.KeyEvent.VK_TAB, '\t'))
+				kfm.dispatchKeyEvent(java.awt.event.KeyEvent(window.fxContainer, java.awt.event.KeyEvent.KEY_TYPED, now, 0, java.awt.event.KeyEvent.VK_UNDEFINED, '\t'))
+				kfm.dispatchKeyEvent(java.awt.event.KeyEvent(window.fxContainer, java.awt.event.KeyEvent.KEY_RELEASED, now, 0, java.awt.event.KeyEvent.VK_TAB, '\t'))
+			}
+			waitUntil(2000) { completionCalls.get() == 2 && "history " == runOnFxThread { prompt.text } }
+			flushFxThread()
+
+			assertEquals("AWT TAB should trigger completion exactly once", 2, completionCalls.get())
+			assertTrue("JFXPanel should retain AWT focus after TAB", runOnEdt { window.fxContainer.isFocusOwner })
+			assertSame("Scene focusOwner should remain promptInput after AWT TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
+			assertTrue("promptInput should remain focused after AWT TAB", runOnFxThread { prompt.isFocused })
+
+			// 3) Consecutive TAB on ambiguous prefix ("h") keeps prompt focused while displaying options
+			runVoidOnFxThread {
+				prompt.text = "h"
+				prompt.positionCaret(1)
+				fireTabSequence(prompt, shift = false, ctrl = false)
+			}
+			waitUntil(2000) { completionCalls.get() == 3 }
+			flushFxThread()
+
+			assertEquals(3, completionCalls.get())
+			assertSame("Scene focusOwner should remain promptInput when showing completion options", prompt, runOnFxThread { prompt.scene.focusOwner })
+			assertTrue("promptInput should remain focused when showing completion options", runOnFxThread { prompt.isFocused })
+
+			// 4) Shift+TAB keeps prompt focused
+			runVoidOnFxThread {
+				fireTabSequence(prompt, shift = true, ctrl = false)
+			}
+			waitUntil(2000) { completionCalls.get() == 4 }
+			flushFxThread()
+			assertSame("Scene focusOwner should remain promptInput after Shift+TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
+			assertTrue("promptInput should remain focused after Shift+TAB", runOnFxThread { prompt.isFocused })
+
+			// 5) Ctrl+TAB keeps prompt focused and does not trigger completion
+			val callsBeforeCtrlTab = completionCalls.get()
+			runVoidOnFxThread {
+				fireTabSequence(prompt, shift = false, ctrl = true)
+			}
+			flushFxThread()
+			assertEquals("Ctrl+TAB should not trigger auto-completion", callsBeforeCtrlTab, completionCalls.get())
+			assertSame("Scene focusOwner should remain promptInput after Ctrl+TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
+			assertTrue("promptInput should remain focused after Ctrl+TAB", runOnFxThread { prompt.isFocused })
+		} finally {
+			createdServices.forEach { it.dispose() }
 		}
-		flushFxThread()
-		flushFxThread()
-
-		assertEquals("TAB should trigger completion exactly once", 1, completionCalls.get())
-		assertEquals("TAB should auto-complete command with trailing space", "help ", runOnFxThread { prompt.text })
-		assertEquals("Caret should move to end of completed command", 5, runOnFxThread { prompt.caretPosition })
-		assertSame("Scene focusOwner should remain promptInput after TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
-		assertTrue("promptInput should remain focused after TAB", runOnFxThread { prompt.isFocused })
-
-		// 2) Pressing TAB via AWT/Swing JFXPanel also auto-completes and keeps focus
-		runVoidOnFxThread {
-			prompt.text = "hi"
-			prompt.positionCaret(2)
-		}
-		flushFxThread()
-		runVoidOnEdt {
-			val now = System.currentTimeMillis()
-			val kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager()
-			kfm.dispatchKeyEvent(java.awt.event.KeyEvent(window.fxContainer, java.awt.event.KeyEvent.KEY_PRESSED, now, 0, java.awt.event.KeyEvent.VK_TAB, '\t'))
-			kfm.dispatchKeyEvent(java.awt.event.KeyEvent(window.fxContainer, java.awt.event.KeyEvent.KEY_TYPED, now, 0, java.awt.event.KeyEvent.VK_UNDEFINED, '\t'))
-			kfm.dispatchKeyEvent(java.awt.event.KeyEvent(window.fxContainer, java.awt.event.KeyEvent.KEY_RELEASED, now, 0, java.awt.event.KeyEvent.VK_TAB, '\t'))
-		}
-		waitUntil(2000) { completionCalls.get() == 2 && "history " == runOnFxThread { prompt.text } }
-		flushFxThread()
-
-		assertEquals("AWT TAB should trigger completion exactly once", 2, completionCalls.get())
-		assertTrue("JFXPanel should retain AWT focus after TAB", runOnEdt { window.fxContainer.isFocusOwner })
-		assertSame("Scene focusOwner should remain promptInput after AWT TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
-		assertTrue("promptInput should remain focused after AWT TAB", runOnFxThread { prompt.isFocused })
-
-		// 3) Consecutive TAB on ambiguous prefix ("h") keeps prompt focused while displaying options
-		runVoidOnFxThread {
-			prompt.text = "h"
-			prompt.positionCaret(1)
-			fireTabSequence(prompt, shift = false, ctrl = false)
-		}
-		flushFxThread()
-		flushFxThread()
-
-		assertEquals(3, completionCalls.get())
-		assertSame("Scene focusOwner should remain promptInput when showing completion options", prompt, runOnFxThread { prompt.scene.focusOwner })
-		assertTrue("promptInput should remain focused when showing completion options", runOnFxThread { prompt.isFocused })
-
-		// 4) Shift+TAB keeps prompt focused
-		runVoidOnFxThread {
-			fireTabSequence(prompt, shift = true, ctrl = false)
-		}
-		flushFxThread()
-		assertSame("Scene focusOwner should remain promptInput after Shift+TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
-		assertTrue("promptInput should remain focused after Shift+TAB", runOnFxThread { prompt.isFocused })
-
-		// 5) Ctrl+TAB keeps prompt focused and does not trigger completion
-		val callsBeforeCtrlTab = completionCalls.get()
-		runVoidOnFxThread {
-			fireTabSequence(prompt, shift = false, ctrl = true)
-		}
-		flushFxThread()
-		assertEquals("Ctrl+TAB should not trigger auto-completion", callsBeforeCtrlTab, completionCalls.get())
-		assertSame("Scene focusOwner should remain promptInput after Ctrl+TAB", prompt, runOnFxThread { prompt.scene.focusOwner })
-		assertTrue("promptInput should remain focused after Ctrl+TAB", runOnFxThread { prompt.isFocused })
 	}
 
 	@Test

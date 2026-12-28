@@ -9,10 +9,12 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.WatchEvent
 import java.util.LinkedList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import javafx.application.Platform
 import net.namekdev.theconsole.commands.CommandLineHandler
 import net.namekdev.theconsole.commands.CommandLineService
 import net.namekdev.theconsole.commands.CommandManager
@@ -26,6 +28,7 @@ import net.namekdev.theconsole.state.api.ConsoleContextListener
 import net.namekdev.theconsole.state.api.IConsoleContext
 import net.namekdev.theconsole.state.api.IConsoleContextProvider
 import net.namekdev.theconsole.state.logging.AppLogs
+import net.namekdev.theconsole.testutil.FxTestSupport
 import net.namekdev.theconsole.testutil.RecordingConsoleOutput
 import net.namekdev.theconsole.testutil.StubPromptInput
 import net.namekdev.theconsole.utils.Database
@@ -496,6 +499,116 @@ class JsFilesManagerTest {
 				"outside",
 				h.cmdManager.get("outside")!!.run(h.ctx, emptyArray()),
 			)
+		}
+	}
+
+	@Test
+	fun watchEventsRunOffFxThreadAndDisposeShutsDownReloadExecutor() {
+		FxTestSupport.initJavaFxToolkit()
+
+		withHarness { h ->
+			val reloadedLatch = CountDownLatch(1)
+			val ranOnFxThread = AtomicBoolean(true)
+			val reloadThreadName = AtomicReference<String>()
+
+			h.ctx.jsEnv.bindObject(
+				"__watchProbe",
+				Runnable {
+					ranOnFxThread.set(Platform.isFxApplicationThread())
+					reloadThreadName.set(Thread.currentThread().name)
+					reloadedLatch.countDown()
+				},
+			)
+
+			h.jsFilesManager.init()
+			Thread.sleep(150)
+
+			// Create a live module whose onload invokes our thread probe
+			val modDir = Files.createDirectories(h.scriptsDir.resolve("threadprobe"))
+			Files.writeString(
+				modDir.resolve("index.js"),
+				"""
+				module.exports = {
+					onload: function() {
+						__watchProbe.run();
+					},
+					commands: {
+						probeCmd: () => "ok"
+					}
+				};
+				""".trimIndent(),
+				StandardCharsets.UTF_8,
+			)
+
+			assertTrue("Timed out waiting for live watch reload", reloadedLatch.await(5, TimeUnit.SECONDS))
+			assertFalse("JsFilesManager watch reload must run off the JavaFX Application Thread", ranOnFxThread.get())
+			assertEquals("TheConsole-ScriptsReload", reloadThreadName.get())
+
+			// onload() runs slightly before ModuleManager.refreshCommands() registers commands in CommandManager
+			val deadline = System.currentTimeMillis() + 5_000
+			while (System.currentTimeMillis() < deadline && h.cmdManager.get("probeCmd") == null) {
+				Thread.sleep(10)
+			}
+			assertNotNull("Watched module command should register cleanly", h.cmdManager.get("probeCmd"))
+
+			val reloadExecutor = FxTestSupport.getPrivateField(h.jsFilesManager, "reloadExecutor") as? ExecutorService
+			assertNotNull("Expected background reloadExecutor to be created", reloadExecutor)
+
+			h.jsFilesManager.dispose()
+			assertTrue("reloadExecutor must be shut down on dispose()", reloadExecutor!!.isShutdown)
+			assertNull("reloadExecutor field must be cleared on dispose()", FxTestSupport.getPrivateField(h.jsFilesManager, "reloadExecutor"))
+		}
+	}
+
+	@Test
+	fun disposeDoesNotBlockWhileHandleWatchEventsHoldsScriptsLock() {
+		withHarness { h ->
+			val reloadEntered = CountDownLatch(1)
+			val releaseReload = CountDownLatch(1)
+			h.ctx.jsEnv.bindObject(
+				"__blockReload",
+				Runnable {
+					reloadEntered.countDown()
+					try {
+						releaseReload.await(10, TimeUnit.SECONDS)
+					} catch (_: InterruptedException) {
+					}
+				},
+			)
+
+			val modDir = Files.createDirectories(h.scriptsDir.resolve("slowmod"))
+			val indexJs = modDir.resolve("index.js")
+			Files.writeString(
+				indexJs,
+				"""
+				module.exports = {
+					onload: function() {
+						__blockReload.run();
+					}
+				};
+				""".trimIndent(),
+				StandardCharsets.UTF_8,
+			)
+
+			val reloadThread = Thread {
+				h.jsFilesManager.handleWatchEvents(
+					LinkedList(listOf(watchEvent(modDir, Path.of("index.js"), ENTRY_CREATE)))
+				)
+			}
+			reloadThread.isDaemon = true
+			reloadThread.start()
+
+			assertTrue("Timed out waiting for handleWatchEvents to hold scriptsLock", reloadEntered.await(5, TimeUnit.SECONDS))
+
+			try {
+				val startNanos = System.nanoTime()
+				h.jsFilesManager.dispose()
+				val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
+				assertTrue("JsFilesManager.dispose() must not block on scriptsLock (took ${elapsedMs}ms)", elapsedMs < 500)
+			} finally {
+				releaseReload.countDown()
+				reloadThread.join(5_000)
+			}
 		}
 	}
 

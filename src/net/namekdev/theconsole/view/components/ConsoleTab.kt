@@ -17,6 +17,7 @@ import javafx.scene.layout.BorderPane
 import javafx.scene.web.WebView
 import net.namekdev.theconsole.state.api.IConsoleContext
 import net.namekdev.theconsole.view.api.IConsolePromptInput
+import net.namekdev.theconsole.view.api.IObservablePromptInput
 import net.namekdev.theconsole.view.utils.TextFieldCaretWatcher
 import net.namekdev.theconsole.view.utils.WebViewSelectionToClipboard
 
@@ -31,10 +32,37 @@ class ConsoleTab : RenamableTab() {
 	@field:FXML
 	private lateinit var promptInput: TextField
 
+	@Volatile
 	private var keyPressHandler: EventHandler<KeyEvent>? = null
+	@Volatile
+	private var inputChangeListener: Runnable? = null
 	private var pendingSceneFocusListener: ChangeListener<Scene>? = null
 	private val promptInputCaretWatcher: TextFieldCaretWatcher
 	private val webViewSelectionWatcher: WebViewSelectionToClipboard
+
+	private val promptStateLock = Any()
+	private var latestText: String = ""
+	private var latestCaretPos: Int = 0
+	private var pendingTextSeq: Long = 0L
+	private var pendingCaretSeq: Long = 0L
+	private var hasPendingText: Boolean = false
+	private var hasPendingCaret: Boolean = false
+	private var pendingTextValue: String = ""
+	private var pendingCaretValue: Int = 0
+
+	private val promptTextListener = ChangeListener<String> { _, _, newText ->
+		synchronized(promptStateLock) {
+			latestText = newText.orEmpty()
+		}
+		inputChangeListener?.run()
+	}
+
+	private val promptCaretListener = ChangeListener<Number> { _, _, newPos ->
+		synchronized(promptStateLock) {
+			latestCaretPos = newPos?.toInt() ?: 0
+		}
+		inputChangeListener?.run()
+	}
 
 	private val onWebViewInteractionFinished = EventHandler<Event> {
 		Platform.runLater {
@@ -44,43 +72,91 @@ class ConsoleTab : RenamableTab() {
 		}
 	}
 
-	val consolePromptInput: IConsolePromptInput = object : IConsolePromptInput {
-		@Volatile
-		private var hasTextToSet = false
-		@Volatile
-		private var hasCursorPosToSet = false
-		private var tmpTextToSet: String? = null
-		private var tmpCursorPosToSet = 0
-
+	val consolePromptInput: IConsolePromptInput = object : IObservablePromptInput {
 		override var text: String?
-			get() = if (hasTextToSet) tmpTextToSet.orEmpty() else promptInput.text.orEmpty()
+			get() = if (Platform.isFxApplicationThread()) {
+				synchronized(promptStateLock) {
+					if (hasPendingText) pendingTextValue else promptInput.text.orEmpty()
+				}
+			} else {
+				synchronized(promptStateLock) {
+					if (hasPendingText) pendingTextValue else latestText
+				}
+			}
 			set(value) {
 				val safeValue = value ?: ""
-				hasTextToSet = true
-				tmpTextToSet = safeValue
+				val seq = synchronized(promptStateLock) {
+					pendingTextSeq++
+					hasPendingText = true
+					pendingTextValue = safeValue
+					latestText = safeValue
+					pendingTextSeq
+				}
 
-				Platform.runLater {
-					promptInput.text = safeValue
-					hasTextToSet = false
-					tmpTextToSet = null
+				val applyOnFx = Runnable {
+					val textToApply = synchronized(promptStateLock) {
+						if (pendingTextSeq != seq) return@Runnable
+						hasPendingText = false
+						pendingTextValue
+					}
+					promptInput.text = textToApply
+				}
+
+				if (Platform.isFxApplicationThread()) {
+					applyOnFx.run()
+				} else {
+					Platform.runLater(applyOnFx)
 				}
 			}
 
 		override var cursorPosition: Int
-			get() = if (hasCursorPosToSet) tmpCursorPosToSet else promptInput.caretPosition
+			get() = if (Platform.isFxApplicationThread()) {
+				synchronized(promptStateLock) {
+					if (hasPendingCaret) pendingCaretValue else promptInput.caretPosition
+				}
+			} else {
+				synchronized(promptStateLock) {
+					if (hasPendingCaret) pendingCaretValue else latestCaretPos
+				}
+			}
 			set(pos) {
-				hasCursorPosToSet = true
-				tmpCursorPosToSet = pos
+				val seq = synchronized(promptStateLock) {
+					pendingCaretSeq++
+					hasPendingCaret = true
+					pendingCaretValue = pos
+					latestCaretPos = pos
+					pendingCaretSeq
+				}
 
-				Platform.runLater {
-					promptInput.positionCaret(pos)
-					hasCursorPosToSet = false
-					tmpCursorPosToSet = -1
+				val applyOnFx = Runnable {
+					val posToApply = synchronized(promptStateLock) {
+						if (pendingCaretSeq != seq) return@Runnable
+						hasPendingCaret = false
+						pendingCaretValue
+					}
+					val textLen = promptInput.text.orEmpty().length
+					promptInput.positionCaret(posToApply.coerceIn(0, textLen))
+					val actualCaret = promptInput.caretPosition
+					synchronized(promptStateLock) {
+						if (pendingCaretSeq == seq && !hasPendingCaret) {
+							latestCaretPos = actualCaret
+						}
+					}
+				}
+
+				if (Platform.isFxApplicationThread()) {
+					applyOnFx.run()
+				} else {
+					Platform.runLater(applyOnFx)
 				}
 			}
 
 		override fun setKeyPressHandler(handler: EventHandler<KeyEvent>?) {
 			keyPressHandler = handler
+		}
+
+		override fun setInputChangeListener(listener: Runnable?) {
+			inputChangeListener = listener
 		}
 	}
 
@@ -92,6 +168,13 @@ class ConsoleTab : RenamableTab() {
 		pane.stylesheets.add(javaClass.getResource("ConsoleTab.css")!!.toExternalForm())
 
 		consoleOutput = ConsoleOutput(webView)
+
+		synchronized(promptStateLock) {
+			latestText = promptInput.text.orEmpty()
+			latestCaretPos = promptInput.caretPosition
+		}
+		promptInput.textProperty().addListener(promptTextListener)
+		promptInput.caretPositionProperty().addListener(promptCaretListener)
 
 		// Intercept TAB before TextField's InputMap handles focus traversal
 		promptInput.addEventFilter(KeyEvent.KEY_PRESSED) { event ->
@@ -120,6 +203,9 @@ class ConsoleTab : RenamableTab() {
 
 	fun dispose() {
 		clearPendingSceneFocusListener()
+		inputChangeListener = null
+		promptInput.textProperty().removeListener(promptTextListener)
+		promptInput.caretPositionProperty().removeListener(promptCaretListener)
 		webView.removeEventFilter(MouseEvent.MOUSE_RELEASED, onWebViewInteractionFinished)
 		webView.removeEventFilter(DragEvent.DRAG_DONE, onWebViewInteractionFinished)
 		promptInputCaretWatcher.dispose()

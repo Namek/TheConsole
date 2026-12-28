@@ -564,4 +564,156 @@ class JavaScriptEnvironmentTest {
 			ctx.dispose()
 		}
 	}
+
+	@Test
+	fun accessorsAndToStringArrayHandleConcurrentCancelExecutionWithoutThrowing() {
+		// 1) Deterministic mid-iteration cancellation during toStringArraySafely():
+		// A JS Proxy element getter triggers cancelExecution() on another thread while toStringArray() iterates.
+		val envWithProxy = JavaScriptEnvironment()
+		val cancelPool = Executors.newSingleThreadExecutor()
+		try {
+			val cancelStarted = CountDownLatch(1)
+			val cancelDone = CountDownLatch(1)
+			envWithProxy.bindObject(
+				"__triggerCancel",
+				Runnable {
+					cancelPool.submit {
+						try {
+							cancelStarted.countDown()
+							envWithProxy.cancelExecution()
+						} finally {
+							cancelDone.countDown()
+						}
+					}
+					cancelStarted.await(5, TimeUnit.SECONDS)
+				},
+			)
+
+			val res = envWithProxy.evalToStringArray(
+				"""
+				(function() {
+					const arr = ['first', 'second'];
+					Object.defineProperty(arr, 1, {
+						get: function() {
+							__triggerCancel.run();
+							while (true) {}
+						}
+					});
+					return arr;
+				})()
+				""".trimIndent()
+			)
+			assertArrayEquals("Cancelled array conversion must safely return emptyArray", emptyArray<String>(), res)
+			assertTrue("cancelExecution() must have been triggered and completed", cancelDone.await(5, TimeUnit.SECONDS))
+
+			// Post-cancel accessors must all return safely without throwing IllegalStateException
+			envWithProxy.bindClass("PostCancelMath", Math::class.java)
+			envWithProxy.bindObject("postCancelObj", "val")
+			assertNull(envWithProxy.getObject("postCancelObj"))
+			envWithProxy.unbindObject("postCancelObj")
+			assertArrayEquals(emptyArray<String>(), envWithProxy.evalToStringArray("['a']"))
+		} finally {
+			cancelPool.shutdownNow()
+			envWithProxy.close()
+		}
+
+		// 2) Concurrent stress race: bindClass, getObject, unbindObject, and evalToStringArray racing cancelExecution()
+		val stressPool = Executors.newFixedThreadPool(4)
+		try {
+			repeat(20) { round ->
+				val env = JavaScriptEnvironment()
+				env.bindObject("target", "v$round")
+				val start = CountDownLatch(1)
+				val accessorTasks = listOf(
+					stressPool.submit(Callable {
+						start.await()
+						repeat(50) { i ->
+							env.bindClass("DynClass_$i", String::class.java)
+							env.getObject("target")
+							env.unbindObject("target")
+							env.bindObject("target", "v$round-$i")
+						}
+					}),
+					stressPool.submit(Callable {
+						start.await()
+						repeat(50) {
+							val arr = env.evalToStringArray("['x', 'y', 'z']")
+							assertTrue(
+								"Expected emptyArray or [x, y, z], got ${arr.contentToString()}",
+								arr.isEmpty() || arr.contentEquals(arrayOf("x", "y", "z")),
+							)
+						}
+					}),
+					stressPool.submit(Callable {
+						start.await()
+						repeat(50) {
+							env.getObject("target")
+							env.unbindObject("target")
+						}
+					}),
+					stressPool.submit(Callable {
+						start.await()
+						Thread.sleep((round % 5).toLong())
+						env.cancelExecution()
+					}),
+				)
+				start.countDown()
+				try {
+					accessorTasks.forEach { it.get(15, TimeUnit.SECONDS) }
+				} finally {
+					env.close()
+				}
+			}
+		} finally {
+			stressPool.shutdownNow()
+		}
+	}
+
+	@Test
+	fun cancelExecutionReturnsWithinBoundedTimeoutWhenStuckInUninterruptibleHostCall() {
+		val env = JavaScriptEnvironment()
+		val hostEntered = CountDownLatch(1)
+		val releaseHost = CountDownLatch(1)
+		val workerExited = CountDownLatch(1)
+
+		env.bindObject(
+			"__uninterruptibleHost",
+			Runnable {
+				hostEntered.countDown()
+				// Ignore thread interrupts to simulate uninterruptible native/pipe readLine() I/O
+				while (releaseHost.count > 0) {
+					try {
+						releaseHost.await(5, TimeUnit.SECONDS)
+					} catch (_: InterruptedException) {
+					}
+				}
+			},
+		)
+
+		val worker = Thread({
+			try {
+				env.eval("__uninterruptibleHost.run()")
+			} finally {
+				workerExited.countDown()
+			}
+		}, "Test-UninterruptibleHost").apply { isDaemon = true }
+		worker.start()
+
+		try {
+			assertTrue(hostEntered.await(5, TimeUnit.SECONDS))
+
+			val startNanos = System.nanoTime()
+			val completedInTime = env.cancelExecution(timeoutMs = 120L)
+			val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
+
+			assertFalse("cancelExecution should time out cleanly while host call is wedged", completedInTime)
+			assertTrue("cancelExecution must return promptly within bounded timeout (took ${elapsedMs}ms)", elapsedMs < 1_000)
+			assertNull("Closed env should immediately return null on subsequent eval()", env.eval("1 + 1"))
+		} finally {
+			releaseHost.countDown()
+			assertTrue("Unblocked worker should exit cleanly", workerExited.await(5, TimeUnit.SECONDS))
+			worker.join(5_000)
+			env.close()
+		}
+	}
 }
